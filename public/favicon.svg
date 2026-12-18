@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="outerGradient" cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stop-color="#a879e8"/>
+      <stop offset="70%" stop-color="#60418c"/>
+      <stop offset="100%" stop-color="#35264f"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="64" height="64" rx="12" fill="#171322"/>
+
+  <circle cx="32" cy="32" r="28" fill="url(#outerGradient)"
+          stroke="#c4a1ff" stroke-width="0.5"/>
+
+  <!-- 上下左右：亮黄色 -->
+  <g fill="#fff000">
+    <path d="M32 8 26 19h12Z"/>
+    <path d="M32 56 38 45H26Z"/>
+    <path d="M8 32 19 26v12Z"/>
+    <path d="M56 32 45 38V26Z"/>
+  </g>
+
+  <!-- 斜向：金黄色 -->
+  <g fill="#ffc928">
+    <path d="m16 16 8 2-6 6Z"/>
+    <path d="m48 16-8 2 6 6Z"/>
+    <path d="m16 48 8-2-6-6Z"/>
+    <path d="m48 48-8-2 6-6Z"/>
+  </g>
+
+  <!-- 摇杆球头 -->
+  <circle cx="32" cy="32" r="9" fill="#ff1744"
+          stroke="#ff8a9b" stroke-width="1.5"/>
+  <circle cx="29" cy="29" r="2" fill="#ffe1e5"/>
+</svg>
