@@ -1234,11 +1234,10 @@ body::after {
 /* ===== RESPONSIVE ===== */
 @media (max-width: 1040px) {
   .play-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr 1fr;
     grid-template-areas:
-      "center"
-      "left"
-      "right";
+      "center center"
+      "left right";
   }
 }
 @media (max-width: 1100px) {
