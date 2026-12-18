@@ -15,7 +15,11 @@ export function setupIntegerScaling(game: Phaser.Game): void {
   const apply = (): void => {
     const canvas = game.canvas;
     if (!canvas) return;
-    const zoom = computeIntegerScale(window.innerWidth, window.innerHeight);
+    const parent = canvas.parentElement;
+    const rect = parent?.getBoundingClientRect();
+    const vw = rect && rect.width > 0 ? rect.width : window.innerWidth;
+    const vh = rect && rect.height > 0 ? rect.height : window.innerHeight;
+    const zoom = computeIntegerScale(vw, vh);
     canvas.style.width = `${BASE_WIDTH * zoom}px`;
     canvas.style.height = `${BASE_HEIGHT * zoom}px`;
   };
@@ -26,4 +30,26 @@ export function setupIntegerScaling(game: Phaser.Game): void {
     game.events.once(Phaser.Core.Events.READY, apply);
   }
   window.addEventListener("resize", apply);
+
+  const attachObserver = () => {
+    const p = game.canvas?.parentElement;
+    if (p && typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(() => apply());
+      ro.observe(p);
+      game.events.once(Phaser.Core.Events.DESTROY, () => {
+        ro.disconnect();
+        window.removeEventListener("resize", apply);
+      });
+      return;
+    }
+    game.events.once(Phaser.Core.Events.DESTROY, () => {
+      window.removeEventListener("resize", apply);
+    });
+  };
+
+  if (game.canvas?.parentElement) {
+    attachObserver();
+  } else {
+    game.events.once(Phaser.Core.Events.READY, attachObserver);
+  }
 }

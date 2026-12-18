@@ -136,6 +136,12 @@ export class GameOverScene extends Phaser.Scene {
 
   private backToMenu(): void {
     playSfx(this, "select");
+    if (typeof window !== "undefined" && document.getElementById("app")) {
+      window.location.hash = "#/";
+      return;
+    }
     this.scene.start("Menu");
   }
 }
+
+
