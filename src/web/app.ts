@@ -4,6 +4,7 @@
 import Phaser from "phaser";
 import { gameConfig } from "../config";
 import { setupIntegerScaling } from "../services/display";
+import { setGlobalVirtualAction, clearGlobalVirtualInput } from "../services/input";
 import { gameRegistry } from "../games/index";
 import { getGameMeta, getFeaturedGameId, type GameMeta } from "../games/meta";
 import { scoreService, settingsService } from "../services";
@@ -458,6 +459,7 @@ function renderPlay(gameId: string, route: { view: View; q: string; gameId: stri
   }
   const name = t(`game.${gameId}`);
   const color = meta?.color ?? "#8a5cff";
+  const controls = getControlsForGame(gameId, l);
 
   return `
     ${renderTopbar(route)}
@@ -480,29 +482,76 @@ function renderPlay(gameId: string, route: { view: View; q: string; gameId: stri
             <span>${esc(t("menu.backHome"))}</span>
           </button>
         </div>
-        <div class="detail-layout">
-          <div class="game-stage">
-            <div class="stage-top">
-              <div class="stage-title"><span class="stage-dot"></span><span>${esc(name)}</span></div>
-              <div class="stage-hint">${esc(l === "zh-CN" ? "键盘 / 触屏均可操作" : "Keyboard / touch supported")}</div>
+
+        <div class="play-layout">
+          <aside class="play-side play-side-left">
+            <div class="panel-card">
+              <div class="panel-kicker" style="color:${color}">${esc(t("menu.gameIntro"))}</div>
+              <h2 class="panel-title">${esc(name)}</h2>
+              <p class="panel-desc">${esc(meta?.description[l] ?? "")}</p>
             </div>
-            <div id="game-container"></div>
-          </div>
-          <div class="detail-info">
-            <div class="detail-badge" style="border-color:${color}55;color:${color};background:${color}14">${esc(t("menu.playPage"))}</div>
-            <h1 class="detail-title" style="font-size: clamp(28px, 4vw, 40px);">${esc(name)}</h1>
-            <p class="detail-desc">${esc(meta?.description[l] ?? "")}</p>
-            <div class="detail-controls" style="margin-top:0; padding-top:0; border-top:0;">
-              <h3>${esc(t("menu.controls"))}</h3>
+            <div class="panel-card">
+              <div class="panel-kicker">${esc(t("menu.controls"))}</div>
               <div class="control-list">
-                ${getControlsForGame(gameId, l).map(c => `
+                ${controls.map(c => `
                   <div class="control-item">
                     <span class="keys">${c.keys.map(k => `<span class="kbd">${esc(k)}</span>`).join("")}</span>
                     <span>${esc(c.action)}</span>
                   </div>`).join("")}
               </div>
             </div>
+          </aside>
+
+          <div class="play-center">
+            <div class="game-stage">
+              <div class="stage-top">
+                <div class="stage-title"><span class="stage-dot" id="play-status-dot"></span><span>${esc(name)}</span></div>
+                <div class="stage-hint" id="play-status-text">${esc(t("menu.running"))}</div>
+              </div>
+              <div id="game-container"></div>
+              <div class="virtual-controls" aria-label="Virtual controls">
+                <div class="virtual-pause-wrap">
+                  <button class="virtual-pause-btn" id="btn-pause-virtual" type="button" aria-label="${esc(t("menu.pause"))}" title="${esc(t("menu.pause"))}">
+                    <span class="pause-icon pause" aria-hidden="true"><span></span><span></span></span>
+                    <span class="pause-label">${esc(t("menu.pause"))}</span>
+                  </button>
+                </div>
+                <div class="joystick-wrap">
+                  <div class="joystick-label">${esc(l === "zh-CN" ? "虚拟摇杆" : "Joystick")}</div>
+                  <div class="joystick" id="virtual-joystick">
+                    <div class="joystick-ring"></div>
+                    <div class="joystick-stick" id="joystick-stick"></div>
+                    <div class="joystick-dir up">▲</div>
+                    <div class="joystick-dir down">▼</div>
+                    <div class="joystick-dir left">◀</div>
+                    <div class="joystick-dir right">▶</div>
+                  </div>
+                </div>
+                <div class="action-wrap">
+                  <div class="joystick-label">${esc(l === "zh-CN" ? "动作" : "Action")}</div>
+                  <button class="action-btn" id="virtual-action-btn" type="button" aria-label="Action">A</button>
+                  <div class="action-sub">${esc(l === "zh-CN" ? "确认 / 动作" : "Confirm / Action")}</div>
+                </div>
+              </div>
+            </div>
           </div>
+
+          <aside class="play-side play-side-right">
+            <div class="panel-card">
+              <div class="panel-kicker">${esc(t("menu.playPage"))}</div>
+              <h2 class="panel-title">${esc(l === "zh-CN" ? "游戏控制" : "Game Controls")}</h2>
+              <p class="panel-desc">${esc(l === "zh-CN" ? "你可以随时开始、暂停或继续当前游戏。" : "Start, pause, or resume the current game at any time.")}</p>
+              <div class="play-actions">
+                <button class="btn-primary play-action-btn" id="btn-start" type="button">${esc(t("menu.start"))}</button>
+                <button class="btn-secondary play-action-btn" id="btn-pause" type="button">${esc(t("menu.pause"))}</button>
+                <button class="btn-secondary play-action-btn" id="btn-restart" type="button">${esc(t("menu.restart"))}</button>
+              </div>
+            </div>
+            <div class="panel-card">
+              <div class="panel-kicker">${esc(l === "zh-CN" ? "提示" : "Tip")}</div>
+              <p class="panel-desc" style="margin:0;">${esc(l === "zh-CN" ? "暂停后可继续；开始/重开会重新开始本局。" : "Pause to take a break. Start/Restart will begin a fresh run.")}</p>
+            </div>
+          </aside>
         </div>
       </div>
     </main>
@@ -518,6 +567,17 @@ function destroyPhaser(): void {
     phaserGame = null;
   }
   currentPlayGameId = null;
+  clearGlobalVirtualInput();
+}
+
+function getActiveGameSceneKey(game: Phaser.Game): string | null {
+  for (const scene of game.scene.scenes) {
+    const key = scene.scene.key;
+    if (!key) continue;
+    if (["Menu", "Leaderboard", "Settings", "GameOver", "__web_boot__"].includes(key)) continue;
+    if (game.scene.isActive(key)) return key;
+  }
+  return null;
 }
 
 async function bootAndStart(game: Phaser.Game, sceneKey: string): Promise<void> {
@@ -682,6 +742,125 @@ function wireDetail(route: { view: View; q: string; gameId: string | null }): vo
   });
 }
 
+function setPlayStatus(paused: boolean): void {
+  const dot = document.getElementById("play-status-dot");
+  const text = document.getElementById("play-status-text");
+  const pauseBtn = document.getElementById("btn-pause") as HTMLButtonElement | null;
+  const pauseBtnVirtual = document.getElementById("btn-pause-virtual") as HTMLButtonElement | null;
+  if (dot) {
+    dot.style.background = paused ? "#ffb84d" : "#4dff88";
+    dot.style.boxShadow = paused ? "0 0 10px #ffb84d" : "0 0 10px #4dff88";
+  }
+  if (text) text.textContent = paused ? t("menu.paused") : t("menu.running");
+  if (pauseBtn) pauseBtn.textContent = paused ? t("menu.resume") : t("menu.pause");
+  if (pauseBtnVirtual) {
+    const label = paused ? t("menu.resume") : t("menu.pause");
+    pauseBtnVirtual.innerHTML = paused
+      ? `<span class="pause-icon play" aria-hidden="true"><span class="tri"></span></span><span class="pause-label">${esc(label)}</span>`
+      : `<span class="pause-icon pause" aria-hidden="true"><span></span><span></span></span><span class="pause-label">${esc(label)}</span>`;
+    pauseBtnVirtual.setAttribute("aria-label", label);
+    pauseBtnVirtual.title = label;
+    pauseBtnVirtual.classList.toggle("is-paused", paused);
+  }
+}
+
+type VirtualAction = "up" | "down" | "left" | "right" | "confirm";
+
+function dispatchKey(code: string, key: string, type: "keydown" | "keyup"): void {
+  window.dispatchEvent(new KeyboardEvent(type, { code, key, bubbles: true, cancelable: true }));
+}
+
+function setVirtualAction(action: VirtualAction, pressed: boolean): void {
+  // Keep a global virtual state that Phaser's InputService can read.
+  // This is more reliable than synthetic KeyboardEvents across browsers/focus.
+  setGlobalVirtualAction(action, pressed);
+  const type = pressed ? "keydown" : "keyup";
+  switch (action) {
+    case "up": dispatchKey("ArrowUp", "ArrowUp", type); break;
+    case "down": dispatchKey("ArrowDown", "ArrowDown", type); break;
+    case "left": dispatchKey("ArrowLeft", "ArrowLeft", type); break;
+    case "right": dispatchKey("ArrowRight", "ArrowRight", type); break;
+    case "confirm": dispatchKey("Enter", "Enter", type); break;
+  }
+}
+
+function wireVirtualControls(): void {
+  const joystick = document.getElementById("virtual-joystick") as HTMLElement | null;
+  const stick = document.getElementById("joystick-stick") as HTMLElement | null;
+  const actionBtn = document.getElementById("virtual-action-btn") as HTMLButtonElement | null;
+  if (!joystick || !stick || !actionBtn) return;
+
+  const activeDirs = new Set<VirtualAction>();
+  let pointerId: number | null = null;
+
+  const applyDirs = (next: Set<VirtualAction>) => {
+    (["up", "down", "left", "right"] as VirtualAction[]).forEach((dir) => {
+      const was = activeDirs.has(dir);
+      const now = next.has(dir);
+      if (was !== now) setVirtualAction(dir, now);
+    });
+    activeDirs.clear();
+    next.forEach((d) => activeDirs.add(d));
+  };
+
+  const resetStick = () => {
+    stick.style.transform = "translate(0px, 0px)";
+    applyDirs(new Set());
+  };
+
+  const updateFromPointer = (clientX: number, clientY: number) => {
+    const rect = joystick.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    const max = rect.width * 0.28;
+    const dist = Math.hypot(dx, dy) || 1;
+    const clamped = Math.min(dist, max);
+    const nx = (dx / dist) * clamped;
+    const ny = (dy / dist) * clamped;
+    stick.style.transform = `translate(${nx}px, ${ny}px)`;
+
+    const threshold = max * 0.35;
+    const next = new Set<VirtualAction>();
+    if (nx < -threshold) next.add("left");
+    if (nx > threshold) next.add("right");
+    if (ny < -threshold) next.add("up");
+    if (ny > threshold) next.add("down");
+    applyDirs(next);
+  };
+
+  joystick.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    pointerId = e.pointerId;
+    joystick.setPointerCapture(e.pointerId);
+    updateFromPointer(e.clientX, e.clientY);
+  });
+  joystick.addEventListener("pointermove", (e) => {
+    if (pointerId !== e.pointerId) return;
+    e.preventDefault();
+    updateFromPointer(e.clientX, e.clientY);
+  });
+  const end = (e: PointerEvent) => {
+    if (pointerId !== e.pointerId) return;
+    pointerId = null;
+    resetStick();
+  };
+  joystick.addEventListener("pointerup", end);
+  joystick.addEventListener("pointercancel", end);
+  joystick.addEventListener("lostpointercapture", () => { pointerId = null; resetStick(); });
+
+  const pressAction = (e: PointerEvent) => { e.preventDefault(); actionBtn.setPointerCapture?.(e.pointerId); actionBtn.classList.add("pressed"); setVirtualAction("confirm", true); };
+  const releaseAction = (e: PointerEvent) => { e.preventDefault(); actionBtn.classList.remove("pressed"); setVirtualAction("confirm", false); };
+  actionBtn.addEventListener("pointerdown", pressAction);
+  actionBtn.addEventListener("pointerup", releaseAction);
+  actionBtn.addEventListener("pointercancel", releaseAction);
+  actionBtn.addEventListener("lostpointercapture", () => { actionBtn.classList.remove("pressed"); setVirtualAction("confirm", false); });
+
+  // Safety: clear stuck virtual input when pointer/focus is lost.
+  window.addEventListener("blur", () => { pointerId = null; resetStick(); actionBtn.classList.remove("pressed"); setVirtualAction("confirm", false); clearGlobalVirtualInput(); }, { passive: true });
+}
+
 function wirePlay(route: { view: View; q: string; gameId: string | null }): void {
   wireCommon(route);
   document.getElementById("back-home")?.addEventListener("click", () => navigateTo("/"));
@@ -697,6 +876,50 @@ function wirePlay(route: { view: View; q: string; gameId: string | null }): void
     const id = route.gameId;
     if (id) navigateTo(`/game/${id}`);
   });
+
+  const gameId = route.gameId;
+  document.getElementById("btn-start")?.addEventListener("click", () => {
+    if (!gameId) return;
+    if (!phaserGame) { mountPhaserForGame(gameId); setPlayStatus(false); return; }
+    const active = getActiveGameSceneKey(phaserGame) ?? gameId;
+    if (phaserGame.scene.getScene(active)) {
+      phaserGame.scene.stop(active);
+      phaserGame.scene.start(active);
+    } else if (phaserGame.scene.getScene(gameId)) {
+      phaserGame.scene.start(gameId);
+    } else {
+      destroyPhaser();
+      mountPhaserForGame(gameId);
+    }
+    phaserGame.loop.wake();
+    setPlayStatus(false);
+  });
+
+  document.getElementById("btn-restart")?.addEventListener("click", () => {
+    if (!gameId) return;
+    destroyPhaser();
+    mountPhaserForGame(gameId);
+    setPlayStatus(false);
+  });
+
+  const togglePause = () => {
+    if (!phaserGame) return;
+    if (phaserGame.loop.running) {
+      phaserGame.loop.sleep();
+      setPlayStatus(true);
+    } else {
+      phaserGame.loop.wake();
+      setPlayStatus(false);
+    }
+  };
+
+  document.getElementById("btn-pause")?.addEventListener("click", togglePause);
+  document.getElementById("btn-pause-virtual")?.addEventListener("click", togglePause);
+
+  wireVirtualControls();
+
+  // initialize status based on actual loop state
+  if (phaserGame) setPlayStatus(!phaserGame.loop.running);
 }
 
 function render(options?: { preservePlayGame?: boolean }): void {
