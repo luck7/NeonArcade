@@ -14,6 +14,7 @@ import { ICONS } from "../games/icons";
 type View = "home" | "search" | "game" | "play";
 
 let phaserGame: Phaser.Game | null = null;
+let currentPlayGameId: string | null = null;
 let searchQuery = "";
 let clockTimer: number | null = null;
 
@@ -141,13 +142,16 @@ function renderTopbar(route: { view: View; q: string; gameId: string | null }): 
   const l = lang();
   const onlineLabel = l === "zh-CN" ? "在线中" : "Online";
   const q = route.view === "search" ? route.q : searchQuery;
+  const now = new Date();
+  const brand = l === "zh-CN"
+    ? `<span class="cn">霓虹街机</span>`
+    : `<span class="en brand-en-only">Neon Arcade</span>`;
   return `
   <header class="topbar">
     <a class="brand" id="brand-home" href="#/" aria-label="NeonArcade home">
       ${brandIconSvg()}
       <div class="brand-name">
-        <span class="cn">霓虹街机</span>
-        <span class="en">Neon Arcade</span>
+        ${brand}
       </div>
     </a>
     <div class="nav-spacer"></div>
@@ -159,8 +163,9 @@ function renderTopbar(route: { view: View; q: string; gameId: string | null }): 
     </div>
     <div class="nav-right">
       <button class="lang-btn" id="lang-toggle" type="button" aria-label="Switch language">${esc(t("menu.langSwitch"))}</button>
-      <div class="clock" id="clock" title="${esc(formatDate(new Date()))}">
-        <span id="clock-time">${formatTime(new Date())}</span>
+      <div class="clock" id="clock" title="${esc(formatDate(now))} ${esc(formatTime(now))}">
+        <span id="clock-date" class="clock-date">${esc(formatDate(now))}</span>
+        <span id="clock-time" class="clock-time">${formatTime(now)}</span>
       </div>
       <div class="user-chip" title="${esc(player)}">
         <div class="avatar" aria-hidden="true">${esc(initial)}</div>
@@ -512,6 +517,7 @@ function destroyPhaser(): void {
     phaserGame.destroy(true);
     phaserGame = null;
   }
+  currentPlayGameId = null;
 }
 
 async function bootAndStart(game: Phaser.Game, sceneKey: string): Promise<void> {
@@ -556,9 +562,21 @@ async function bootAndStart(game: Phaser.Game, sceneKey: string): Promise<void> 
 }
 
 function mountPhaserForGame(gameId: string): void {
-  destroyPhaser();
   const entry = gameRegistry.get(gameId);
   if (!entry) return;
+
+  // Reuse the existing game instance when switching language on the same play page.
+  if (phaserGame && currentPlayGameId === gameId) {
+    const canvas = phaserGame.canvas;
+    const container = document.getElementById("game-container");
+    if (canvas && container && canvas.parentElement !== container) {
+      container.appendChild(canvas);
+    }
+    window.dispatchEvent(new Event("resize"));
+    return;
+  }
+
+  destroyPhaser();
 
   const config: Phaser.Types.Core.GameConfig = {
     ...gameConfig,
@@ -567,6 +585,7 @@ function mountPhaserForGame(gameId: string): void {
   };
 
   phaserGame = new Phaser.Game(config);
+  currentPlayGameId = gameId;
   setupIntegerScaling(phaserGame);
   void bootAndStart(phaserGame, entry.sceneKey);
 }
@@ -574,8 +593,11 @@ function mountPhaserForGame(gameId: string): void {
 function startClock(): void {
   if (clockTimer) window.clearInterval(clockTimer);
   const tick = () => {
-    const el = document.getElementById("clock-time");
-    if (el) el.textContent = formatTime(new Date());
+    const now = new Date();
+    const timeEl = document.getElementById("clock-time");
+    const dateEl = document.getElementById("clock-date");
+    if (timeEl) timeEl.textContent = formatTime(now);
+    if (dateEl) dateEl.textContent = formatDate(now);
   };
   tick();
   clockTimer = window.setInterval(tick, 1000);
@@ -591,7 +613,9 @@ function wireCommon(route: { view: View; q: string; gameId: string | null }): vo
   document.getElementById("lang-toggle")?.addEventListener("click", () => {
     const next = lang() === "zh-CN" ? "en" : "zh-CN";
     settingsService.update({ language: next });
-    render();
+    const routeNow = getRoute();
+    // On play page, re-render the DOM shell but keep the running Phaser game.
+    render({ preservePlayGame: routeNow.view === "play" });
   });
 
   const search = document.getElementById("search-input") as HTMLInputElement | null;
@@ -675,12 +699,13 @@ function wirePlay(route: { view: View; q: string; gameId: string | null }): void
   });
 }
 
-function render(): void {
+function render(options?: { preservePlayGame?: boolean }): void {
   const root = document.getElementById("app");
   if (!root) return;
 
   const route = getRoute();
-  if (route.view !== "play") {
+  const preservePlayGame = options?.preservePlayGame === true && route.view === "play";
+  if (route.view !== "play" && !preservePlayGame) {
     destroyPhaser();
   }
   // keep searchQuery in sync for topbar when not on search route
