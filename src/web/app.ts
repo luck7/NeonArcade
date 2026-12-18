@@ -313,10 +313,6 @@ function renderSearch(route: { view: View; q: string; gameId: string | null }): 
     ${renderTopbar(route)}
     <main class="page">
       <div class="detail-view">
-        <button class="back-link" id="back-home">
-          <span class="arr">←</span>
-          <span>${esc(t("menu.backHome"))}</span>
-        </button>
         <div>
           <div class="section-kicker">${esc(kicker)}</div>
           <h2 class="section-title">${esc(title)}</h2>
@@ -384,12 +380,8 @@ function renderGameDetail(gameId: string, route: { view: View; q: string; gameId
         <div class="breadcrumbs">
           <a href="#/" id="bc-home">${esc(l === "zh-CN" ? "首页" : "Home")}</a>
           <span class="sep">/</span>
-          <span>${esc(name)}</span>
+          <span>${esc(t("menu.intro"))}</span>
         </div>
-        <button class="back-link" id="back-home">
-          <span class="arr">←</span>
-          <span>${esc(t("menu.backHome"))}</span>
-        </button>
         <div class="detail-layout">
           <div class="hero-preview">
             <div class="preview-frame" style="--accent:${color}; max-width: 100%; aspect-ratio: 16/10;">
@@ -468,21 +460,10 @@ function renderPlay(gameId: string, route: { view: View; q: string; gameId: stri
         <div class="breadcrumbs">
           <a href="#/" id="bc-home">${esc(l === "zh-CN" ? "首页" : "Home")}</a>
           <span class="sep">/</span>
-          <a href="#/game/${esc(gameId)}" id="bc-game">${esc(name)}</a>
+          <a href="#/game/${esc(gameId)}" id="bc-game">${esc(t("menu.intro"))}</a>
           <span class="sep">/</span>
-          <span>${esc(t("menu.playPage"))}</span>
+          <span>${esc(t("menu.play"))}</span>
         </div>
-        <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
-          <button class="back-link" id="back-to-intro" data-game-id="${esc(gameId)}">
-            <span class="arr">←</span>
-            <span>${esc(t("menu.backToIntro"))}</span>
-          </button>
-          <button class="back-link" id="back-home">
-            <span class="arr">⌂</span>
-            <span>${esc(t("menu.backHome"))}</span>
-          </button>
-        </div>
-
         <div class="play-layout">
           <aside class="play-side play-side-left">
             <div class="panel-card">
@@ -727,7 +708,6 @@ function wireHome(route: { view: View; q: string; gameId: string | null }): void
 
 function wireSearch(route: { view: View; q: string; gameId: string | null }): void {
   wireCommon(route);
-  document.getElementById("back-home")?.addEventListener("click", () => navigateTo("/"));
   wireGameCards();
 }
 
@@ -864,11 +844,6 @@ function wirePlay(route: { view: View; q: string; gameId: string | null }): void
   wireCommon(route);
   document.getElementById("back-home")?.addEventListener("click", () => navigateTo("/"));
   document.getElementById("bc-home")?.addEventListener("click", (e) => { e.preventDefault(); navigateTo("/"); });
-  const backIntro = document.getElementById("back-to-intro");
-  backIntro?.addEventListener("click", () => {
-    const id = backIntro.dataset.gameId;
-    if (id) navigateTo(`/game/${id}`);
-  });
   const bcGame = document.getElementById("bc-game");
   bcGame?.addEventListener("click", (e) => {
     e.preventDefault();

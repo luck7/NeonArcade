@@ -1240,7 +1240,7 @@ body::after {
       "left right";
   }
 }
-@media (max-width: 1100px) {
+@media (max-width: 1020px) {
   .hero { grid-template-columns: 1fr; }
   .hero-preview { order: -1; min-height: 220px; }
   .preview-frame { max-width: 520px; }
@@ -1253,14 +1253,13 @@ body::after {
   .page { width: min(1400px, calc(100% - 40px)); padding-top: 22px; gap: 28px; }
   .hero { padding: 22px; }
 }
-@media (max-width: 600px) {
+@media (max-width: 700px) {
   .topbar { padding: 12px 16px; gap: 10px; }
   .brand-name .cn { font-size: 17px; }
   .brand-name .en { font-size: 9px; letter-spacing: 3px; }
   .brand-name .brand-en-only { font-size: 16px; letter-spacing: 1px; }
   .brand-mark { width: 32px; height: 32px; }
-  .clock-date { display: none; }
-  .clock { min-width: 0; padding: 8px 10px; }
+  .clock { display: none; }
   .user-meta { display: none; }
   .user-chip { padding: 4px; }
   .page { width: min(1400px, calc(100% - 28px)); gap: 24px; }
