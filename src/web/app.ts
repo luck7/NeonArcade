@@ -1,7 +1,5 @@
 /**
- * Home page / UI layer (DOM) — neon arcade landing + game detail view.
- * This replaces the old in-canvas menu as the primary home experience.
- * The Phaser canvas is mounted only on the game detail view.
+ * Home page / UI layer (DOM) — neon arcade landing + game detail/play/search views.
  */
 import Phaser from "phaser";
 import { gameConfig } from "../config";
@@ -13,13 +11,12 @@ import { t } from "../services/i18n";
 import type { IconName } from "../games/icons";
 import { ICONS } from "../games/icons";
 
+type View = "home" | "search" | "game" | "play";
+
 let phaserGame: Phaser.Game | null = null;
-let currentView: "home" | "game" = "home";
-let currentGameId: string | null = null;
 let searchQuery = "";
 let clockTimer: number | null = null;
 
-// ---------- helpers ----------
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
 }
@@ -31,7 +28,7 @@ function lang() {
 function iconDataUri(name: IconName, color: string, color2: string): string {
   const pattern = ICONS[name];
   const size = 8;
-  const scale = 8; // render at 64px for crispness
+  const scale = 8;
   const px = size * scale;
   let rects = "";
   for (let y = 0; y < pattern.length; y++) {
@@ -47,7 +44,6 @@ function iconDataUri(name: IconName, color: string, color2: string): string {
 }
 
 function brandIconSvg(): string {
-  // small neon joystick mark
   return `<svg class="brand-mark" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <defs>
       <linearGradient id="bm1" x1="0" y1="0" x2="1" y2="1">
@@ -88,7 +84,6 @@ function formatDate(d: Date): string {
 }
 
 function getPlayerName(): string {
-  // simulated logged-in user
   const stored = localStorage.getItem("neonarcade.playerName");
   if (stored && stored.trim()) return stored.trim();
   return lang() === "zh-CN" ? "电玩玩家" : "ArcadePlayer";
@@ -111,24 +106,41 @@ function getGames() {
   });
 }
 
-function filteredGames() {
-  const q = searchQuery.trim().toLowerCase();
+function filteredGames(query: string) {
+  const q = query.trim().toLowerCase();
   const items = getGames();
   if (!q) return items;
   return items.filter(({ entry, meta }) => {
     const name = t(`game.${entry.id}`).toLowerCase();
     const desc = (meta?.description[lang()] ?? "").toLowerCase();
     const tagline = (meta?.tagline[lang()] ?? "").toLowerCase();
-    const enName = entry.id.toLowerCase();
-    return name.includes(q) || desc.includes(q) || tagline.includes(q) || enName.includes(q);
+    return name.includes(q) || desc.includes(q) || tagline.includes(q) || entry.id.toLowerCase().includes(q);
   });
 }
 
-function renderTopbar(): string {
+function getRoute(): { view: View; gameId: string | null; q: string } {
+  const hash = window.location.hash.replace(/^#/, "") || "/";
+  const [pathPart, queryPart = ""] = hash.split("?");
+  const params = new URLSearchParams(queryPart);
+  const q = params.get("q") ?? "";
+  const play = pathPart.match(/^\/play\/([a-z0-9-]+)$/);
+  if (play) return { view: "play", gameId: play[1], q };
+  const game = pathPart.match(/^\/game\/([a-z0-9-]+)$/);
+  if (game) return { view: "game", gameId: game[1], q };
+  if (pathPart === "/search") return { view: "search", gameId: null, q };
+  return { view: "home", gameId: null, q };
+}
+
+function navigateTo(path: string): void {
+  window.location.hash = path;
+}
+
+function renderTopbar(route: { view: View; q: string; gameId: string | null }): string {
   const player = getPlayerName();
   const initial = getPlayerInitial(player);
   const l = lang();
   const onlineLabel = l === "zh-CN" ? "在线中" : "Online";
+  const q = route.view === "search" ? route.q : searchQuery;
   return `
   <header class="topbar">
     <a class="brand" id="brand-home" href="#/" aria-label="NeonArcade home">
@@ -143,9 +155,10 @@ function renderTopbar(): string {
       <span class="search-icon" aria-hidden="true">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="M16.2 16.2L21 21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       </span>
-      <input id="search-input" class="search-input" type="search" placeholder="${esc(t("menu.search"))}" value="${esc(searchQuery)}" autocomplete="off" spellcheck="false" />
+      <input id="search-input" class="search-input" type="search" placeholder="${esc(t("menu.search"))}" value="${esc(q)}" autocomplete="off" spellcheck="false" />
     </div>
     <div class="nav-right">
+      <button class="lang-btn" id="lang-toggle" type="button" aria-label="Switch language">${esc(t("menu.langSwitch"))}</button>
       <div class="clock" id="clock" title="${esc(formatDate(new Date()))}">
         <span id="clock-time">${formatTime(new Date())}</span>
       </div>
@@ -220,11 +233,11 @@ function renderGameCard(entry: { id: string }, meta: GameMeta | undefined, bestS
   const name = t(`game.${entry.id}`);
   const l = lang();
   const desc = meta ? meta.description[l] : "";
-  const shortDesc = meta ? (l === "zh-CN" ? meta.tagline[l] : meta.tagline[l]) : "";
+  const shortDesc = meta ? meta.tagline[l] : "";
   const color = meta?.color ?? "#8a5cff";
   const color2 = meta?.color2 ?? "#00f0ff";
   const icon = (meta?.icon ?? entry.id) as IconName;
-  const bestLabel = bestScore !== null ? `${t("menu.best", { n: bestScore })}` : (l === "zh-CN" ? "暂无记录" : "No record");
+  const bestLabel = bestScore !== null ? `${t("menu.best", { n: bestScore })}` : t("menu.noRecord");
   const isHot = entry.id === getFeaturedGameId();
 
   return `
@@ -238,27 +251,23 @@ function renderGameCard(entry: { id: string }, meta: GameMeta | undefined, bestS
       <p class="card-desc">${esc(shortDesc || desc)}</p>
       <div class="card-footer">
         <span class="card-meta"><span class="star">★</span> ${esc(bestLabel)}</span>
-        <span class="card-play">${l === "zh-CN" ? "开始" : "Play"} <span class="arrow">→</span></span>
+        <span class="card-play">${l === "zh-CN" ? "查看" : "View"} <span class="arrow">→</span></span>
       </div>
     </div>
   </article>`;
 }
 
-function renderGamesSection(): string {
-  const items = filteredGames();
-  const total = gameRegistry.list().length;
-  const l = lang();
-  const countLabel = l === "zh-CN" ? `共 ${total} 款游戏` : `${total} games`;
+function renderGamesSection(title: string, kicker: string, items: ReturnType<typeof getGames>, countLabel: string): string {
   const cards = items.length > 0
     ? items.map(({ entry, meta, bestScore }) => renderGameCard(entry, meta, bestScore)).join("")
     : `<div class="empty-state">${esc(t("menu.searchEmpty"))}</div>`;
 
   return `
-  <section class="games-section" aria-label="All games">
+  <section class="games-section" aria-label="${esc(title)}">
     <div class="section-head">
       <div>
-        <div class="section-kicker">${esc(l === "zh-CN" ? "游戏库" : "GAME LIBRARY")}</div>
-        <h2 class="section-title">${esc(t("menu.allGames"))}</h2>
+        <div class="section-kicker">${esc(kicker)}</div>
+        <h2 class="section-title">${esc(title)}</h2>
       </div>
       <div class="section-meta">${esc(countLabel)}</div>
     </div>
@@ -268,87 +277,50 @@ function renderGamesSection(): string {
   </section>`;
 }
 
-function renderHome(): string {
+function renderHome(route: { view: View; q: string; gameId: string | null }): string {
+  const items = getGames();
+  const total = items.length;
+  const l = lang();
+  const countLabel = l === "zh-CN" ? `共 ${total} 款游戏` : `${total} games`;
   return `
-    ${renderTopbar()}
+    ${renderTopbar(route)}
     <main class="page">
       ${renderFeatured()}
-      ${renderGamesSection()}
+      ${renderGamesSection(t("menu.allGames"), l === "zh-CN" ? "游戏库" : "GAME LIBRARY", items, countLabel)}
     </main>
     <footer class="footer">
-      <span>NeonArcade</span> · ${lang() === "zh-CN" ? "经典街机游戏合集" : "Classic arcade collection"} · © 2026
+      <span>NeonArcade</span> · ${l === "zh-CN" ? "经典街机游戏合集" : "Classic arcade collection"} · © 2026
     </footer>
   `;
 }
 
-function renderGameDetail(gameId: string): string {
-  const entry = gameRegistry.get(gameId);
-  const meta = getGameMeta(gameId);
+function renderSearch(route: { view: View; q: string; gameId: string | null }): string {
+  const q = route.q.trim();
+  const items = filteredGames(q);
   const l = lang();
-  if (!entry) {
-    return `
-      ${renderTopbar()}
-      <main class="page">
-        <div class="empty-state">Game not found. <a href="#/" id="back-home-link">Back</a></div>
-      </main>`;
-  }
-  const name = t(`game.${gameId}`);
-  const desc = meta?.description[l] ?? "";
-  const tagline = meta?.tagline[l] ?? "";
-  const best = scoreService.getScores(gameId)[0];
-  const bestLabel = best ? String(best.score) : (l === "zh-CN" ? "暂无" : "—");
-  const popularity = meta ? popularityLabel(meta.popularity) : "—";
-  const color = meta?.color ?? "#8a5cff";
-
-  const controls = getControlsForGame(gameId, l);
+  const title = t("menu.searchResults");
+  const kicker = l === "zh-CN" ? "搜索" : "SEARCH";
+  const countLabel = t("menu.resultsCount", { n: items.length });
+  const headingNote = q ? `<p class="search-empty-note">${esc(t("menu.searchFor", { q }))}</p>` : "";
 
   return `
-    ${renderTopbar()}
+    ${renderTopbar(route)}
     <main class="page">
       <div class="detail-view">
         <button class="back-link" id="back-home">
           <span class="arr">←</span>
-          <span>${esc(l === "zh-CN" ? "返回首页" : "Back to home")}</span>
+          <span>${esc(t("menu.backHome"))}</span>
         </button>
-        <div class="detail-layout">
-          <div class="game-stage">
-            <div class="stage-top">
-              <div class="stage-title"><span class="stage-dot"></span><span>${esc(name)}</span></div>
-              <div class="stage-hint">${esc(l === "zh-CN" ? "键盘 / 触屏均可操作" : "Keyboard / touch supported")}</div>
-            </div>
-            <div id="game-container"></div>
-          </div>
-          <div class="detail-info">
-            <div class="detail-badge" style="border-color:${color}55;color:${color};background:${color}14">${esc(l === "zh-CN" ? "街机游戏" : "ARCADE GAME")}</div>
-            <h1 class="detail-title">${esc(name)}</h1>
-            <p class="detail-tagline">${esc(tagline)}</p>
-            <p class="detail-desc">${esc(desc)}</p>
-            <div class="detail-stats">
-              <div class="detail-stat">
-                <span class="detail-stat-label">${esc(l === "zh-CN" ? "我的最高分" : "My Best")}</span>
-                <span class="detail-stat-value yellow">${esc(bestLabel)}</span>
-              </div>
-              <div class="detail-stat">
-                <span class="detail-stat-label">${esc(l === "zh-CN" ? "人气" : "Popularity")}</span>
-                <span class="detail-stat-value cyan">${esc(popularity)}</span>
-              </div>
-            </div>
-            <div class="detail-controls">
-              <h3>${esc(l === "zh-CN" ? "操作说明" : "Controls")}</h3>
-              <div class="control-list">
-                ${controls.map(c => `
-                  <div class="control-item">
-                    <span class="keys">${c.keys.map(k => `<span class="kbd">${esc(k)}</span>`).join("")}</span>
-                    <span>${esc(c.action)}</span>
-                  </div>`).join("")}
-              </div>
-            </div>
-          </div>
+        <div>
+          <div class="section-kicker">${esc(kicker)}</div>
+          <h2 class="section-title">${esc(title)}</h2>
+          ${headingNote}
         </div>
+        ${renderGamesSection(title, l === "zh-CN" ? "结果" : "RESULTS", items, countLabel)}
       </div>
     </main>
     <footer class="footer">
-      <span>NeonArcade</span> · ${lang() === "zh-CN" ? "经典街机游戏合集" : "Classic arcade collection"} · © 2026
+      <span>NeonArcade</span> · ${l === "zh-CN" ? "经典街机游戏合集" : "Classic arcade collection"} · © 2026
     </footer>
   `;
 }
@@ -371,7 +343,6 @@ function getControlsForGame(gameId: string, l: "zh-CN" | "en"): { keys: string[]
       { keys: ["Esc"], action: isZh ? "返回" : "Back" },
     ];
   }
-  // dodge
   return [
     { keys: ["←", "→"], action: isZh ? "左右移动" : "Move left/right" },
     { keys: ["A", "D"], action: isZh ? "左右移动（备选）" : "Move (alt)" },
@@ -380,26 +351,167 @@ function getControlsForGame(gameId: string, l: "zh-CN" | "en"): { keys: string[]
   ];
 }
 
-function mountPhaserForGame(gameId: string): void {
-  // destroy existing game if any
-  destroyPhaser();
-
+function renderGameDetail(gameId: string, route: { view: View; q: string; gameId: string | null }): string {
   const entry = gameRegistry.get(gameId);
-  if (!entry) return;
+  const meta = getGameMeta(gameId);
+  const l = lang();
+  if (!entry) {
+    return `
+      ${renderTopbar(route)}
+      <main class="page">
+        <div class="empty-state">Game not found. <button class="back-link" id="back-home">Back</button></div>
+      </main>`;
+  }
+  const name = t(`game.${gameId}`);
+  const desc = meta?.description[l] ?? "";
+  const tagline = meta?.tagline[l] ?? "";
+  const best = scoreService.getScores(gameId)[0];
+  const bestLabel = best ? String(best.score) : t("menu.noRecord");
+  const popularity = meta ? popularityLabel(meta.popularity) : "—";
+  const color = meta?.color ?? "#8a5cff";
+  const controls = getControlsForGame(gameId, l);
 
-  const config: Phaser.Types.Core.GameConfig = {
-    ...gameConfig,
-    parent: "game-container",
-    // boot directly into the target scene by injecting a small boot shim
-    scene: undefined,
-  };
+  return `
+    ${renderTopbar(route)}
+    <main class="page">
+      <div class="detail-view">
+        <div class="breadcrumbs">
+          <a href="#/" id="bc-home">${esc(l === "zh-CN" ? "首页" : "Home")}</a>
+          <span class="sep">/</span>
+          <span>${esc(name)}</span>
+        </div>
+        <button class="back-link" id="back-home">
+          <span class="arr">←</span>
+          <span>${esc(t("menu.backHome"))}</span>
+        </button>
+        <div class="detail-layout">
+          <div class="hero-preview">
+            <div class="preview-frame" style="--accent:${color}; max-width: 100%; aspect-ratio: 16/10;">
+              <div class="preview-grid" aria-hidden="true"></div>
+              <div class="preview-glow" style="background:${color};" aria-hidden="true"></div>
+              <div class="preview-scanline" aria-hidden="true"></div>
+              <div class="preview-corner tl"></div>
+              <div class="preview-corner tr"></div>
+              <div class="preview-corner bl"></div>
+              <div class="preview-corner br"></div>
+              <div class="preview-content">
+                <img class="preview-icon" src="${iconDataUri((meta?.icon ?? gameId) as IconName, color, meta?.color2 ?? "#fff")}" alt="${esc(name)} icon" style="color:${color}" />
+                <p class="preview-title" style="color:${color}; text-shadow: 0 0 16px ${color}, 0 0 36px ${color};">${esc(name)}</p>
+                <p class="preview-sub">${esc(tagline)}</p>
+              </div>
+            </div>
+          </div>
+          <div class="detail-info">
+            <div class="detail-badge" style="border-color:${color}55;color:${color};background:${color}14">${esc(t("menu.gameIntro"))}</div>
+            <h1 class="detail-title">${esc(name)}</h1>
+            <p class="detail-tagline">${esc(tagline)}</p>
+            <p class="detail-desc">${esc(desc)}</p>
+            <div class="detail-stats">
+              <div class="detail-stat">
+                <span class="detail-stat-label">${esc(t("menu.myBest"))}</span>
+                <span class="detail-stat-value yellow">${esc(bestLabel)}</span>
+              </div>
+              <div class="detail-stat">
+                <span class="detail-stat-label">${esc(l === "zh-CN" ? "人气" : "Popularity")}</span>
+                <span class="detail-stat-value cyan">${esc(popularity)}</span>
+              </div>
+            </div>
+            <button class="btn-primary" id="start-play" data-game-id="${esc(gameId)}">
+              <span class="play-tri" aria-hidden="true"></span>
+              ${esc(t("menu.startPlay"))}
+            </button>
+            <div class="detail-controls">
+              <h3>${esc(t("menu.controls"))}</h3>
+              <div class="control-list">
+                ${controls.map(c => `
+                  <div class="control-item">
+                    <span class="keys">${c.keys.map(k => `<span class="kbd">${esc(k)}</span>`).join("")}</span>
+                    <span>${esc(c.action)}</span>
+                  </div>`).join("")}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+    <footer class="footer">
+      <span>NeonArcade</span> · ${l === "zh-CN" ? "经典街机游戏合集" : "Classic arcade collection"} · © 2026
+    </footer>
+  `;
+}
 
-  phaserGame = new Phaser.Game(config);
-  setupIntegerScaling(phaserGame);
+function renderPlay(gameId: string, route: { view: View; q: string; gameId: string | null }): string {
+  const entry = gameRegistry.get(gameId);
+  const meta = getGameMeta(gameId);
+  const l = lang();
+  if (!entry) {
+    return `
+      ${renderTopbar(route)}
+      <main class="page">
+        <div class="empty-state">Game not found. <button class="back-link" id="back-home">Back</button></div>
+      </main>`;
+  }
+  const name = t(`game.${gameId}`);
+  const color = meta?.color ?? "#8a5cff";
 
-  // Register scenes manually so we can boot straight into the game.
-  // We import the scene modules lazily (same as original) but start target.
-  void bootAndStart(phaserGame, entry.sceneKey);
+  return `
+    ${renderTopbar(route)}
+    <main class="page">
+      <div class="detail-view">
+        <div class="breadcrumbs">
+          <a href="#/" id="bc-home">${esc(l === "zh-CN" ? "首页" : "Home")}</a>
+          <span class="sep">/</span>
+          <a href="#/game/${esc(gameId)}" id="bc-game">${esc(name)}</a>
+          <span class="sep">/</span>
+          <span>${esc(t("menu.playPage"))}</span>
+        </div>
+        <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
+          <button class="back-link" id="back-to-intro" data-game-id="${esc(gameId)}">
+            <span class="arr">←</span>
+            <span>${esc(t("menu.backToIntro"))}</span>
+          </button>
+          <button class="back-link" id="back-home">
+            <span class="arr">⌂</span>
+            <span>${esc(t("menu.backHome"))}</span>
+          </button>
+        </div>
+        <div class="detail-layout">
+          <div class="game-stage">
+            <div class="stage-top">
+              <div class="stage-title"><span class="stage-dot"></span><span>${esc(name)}</span></div>
+              <div class="stage-hint">${esc(l === "zh-CN" ? "键盘 / 触屏均可操作" : "Keyboard / touch supported")}</div>
+            </div>
+            <div id="game-container"></div>
+          </div>
+          <div class="detail-info">
+            <div class="detail-badge" style="border-color:${color}55;color:${color};background:${color}14">${esc(t("menu.playPage"))}</div>
+            <h1 class="detail-title" style="font-size: clamp(28px, 4vw, 40px);">${esc(name)}</h1>
+            <p class="detail-desc">${esc(meta?.description[l] ?? "")}</p>
+            <div class="detail-controls" style="margin-top:0; padding-top:0; border-top:0;">
+              <h3>${esc(t("menu.controls"))}</h3>
+              <div class="control-list">
+                ${getControlsForGame(gameId, l).map(c => `
+                  <div class="control-item">
+                    <span class="keys">${c.keys.map(k => `<span class="kbd">${esc(k)}</span>`).join("")}</span>
+                    <span>${esc(c.action)}</span>
+                  </div>`).join("")}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+    <footer class="footer">
+      <span>NeonArcade</span> · ${l === "zh-CN" ? "经典街机游戏合集" : "Classic arcade collection"} · © 2026
+    </footer>
+  `;
+}
+
+function destroyPhaser(): void {
+  if (phaserGame) {
+    phaserGame.destroy(true);
+    phaserGame = null;
+  }
 }
 
 async function bootAndStart(game: Phaser.Game, sceneKey: string): Promise<void> {
@@ -410,13 +522,11 @@ async function bootAndStart(game: Phaser.Game, sceneKey: string): Promise<void> 
   const { SettingsScene } = await import("../scenes/SettingsScene");
   const { GameOverScene } = await import("../scenes/GameOverScene");
 
-  // wait for game to be ready
   await new Promise<void>((resolve) => {
     if (game.isBooted) { resolve(); return; }
     game.events.once(Phaser.Core.Events.READY, () => resolve());
   });
 
-  // Add system scenes so GameOver/Leaderboard/Settings work.
   if (!game.scene.getScene("Menu")) game.scene.add("Menu", MenuScene, false);
   if (!game.scene.getScene("Leaderboard")) game.scene.add("Leaderboard", LeaderboardScene, false);
   if (!game.scene.getScene("Settings")) game.scene.add("Settings", SettingsScene, false);
@@ -440,51 +550,25 @@ async function bootAndStart(game: Phaser.Game, sceneKey: string): Promise<void> 
 
   if (!game.scene.getScene(bootKey)) {
     game.scene.add(bootKey, WebBootScene, true);
-  }
-}
-function destroyPhaser(): void {
-  if (phaserGame) {
-    phaserGame.destroy(true);
-    phaserGame = null;
-  }
-}
-
-// ---------- routing / rendering ----------
-function getRoute(): { view: "home" | "game"; gameId: string | null } {
-  const hash = window.location.hash.replace(/^#/, "") || "/";
-  const m = hash.match(/^\/game\/([a-z0-9-]+)$/);
-  if (m) return { view: "game", gameId: m[1] };
-  return { view: "home", gameId: null };
-}
-
-function navigateTo(path: string): void {
-  window.location.hash = path;
-}
-
-function render(): void {
-  const root = document.getElementById("app");
-  if (!root) return;
-
-  const route = getRoute();
-  currentView = route.view;
-  currentGameId = route.gameId;
-
-  // tear down phaser when leaving game view
-  if (currentView !== "game") {
-    destroyPhaser();
-  }
-
-  if (currentView === "game" && currentGameId) {
-    root.innerHTML = renderGameDetail(currentGameId);
-    wireDetailEvents();
-    // mount after DOM is in place
-    requestAnimationFrame(() => mountPhaserForGame(currentGameId!));
   } else {
-    root.innerHTML = renderHome();
-    wireHomeEvents();
+    game.scene.start(bootKey);
   }
+}
 
-  startClock();
+function mountPhaserForGame(gameId: string): void {
+  destroyPhaser();
+  const entry = gameRegistry.get(gameId);
+  if (!entry) return;
+
+  const config: Phaser.Types.Core.GameConfig = {
+    ...gameConfig,
+    parent: "game-container",
+    scene: undefined,
+  };
+
+  phaserGame = new Phaser.Game(config);
+  setupIntegerScaling(phaserGame);
+  void bootAndStart(phaserGame, entry.sceneKey);
 }
 
 function startClock(): void {
@@ -497,11 +581,16 @@ function startClock(): void {
   clockTimer = window.setInterval(tick, 1000);
 }
 
-function wireHomeEvents(): void {
+function wireCommon(route: { view: View; q: string; gameId: string | null }): void {
   document.getElementById("brand-home")?.addEventListener("click", (e) => {
     e.preventDefault();
     searchQuery = "";
     navigateTo("/");
+  });
+
+  document.getElementById("lang-toggle")?.addEventListener("click", () => {
+    const next = lang() === "zh-CN" ? "en" : "zh-CN";
+    settingsService.update({ language: next });
     render();
   });
 
@@ -509,32 +598,23 @@ function wireHomeEvents(): void {
   if (search) {
     search.addEventListener("input", () => {
       searchQuery = search.value;
-      // re-render only the games section to preserve input focus
-      const section = document.querySelector(".games-section");
-      if (section) {
-        const tmp = document.createElement("div");
-        tmp.innerHTML = renderGamesSection();
-        const newSection = tmp.firstElementChild;
-        if (newSection) section.replaceWith(newSection);
-        wireGameCards();
-      } else {
-        render();
+    });
+    search.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        const q = search.value.trim();
+        searchQuery = q;
+        navigateTo(`/search?q=${encodeURIComponent(q)}`);
       }
-      // restore focus/value
-      const s2 = document.getElementById("search-input") as HTMLInputElement | null;
-      if (s2) {
-        s2.focus();
-        s2.setSelectionRange(s2.value.length, s2.value.length);
+    });
+    // On search page, keep query in sync when typing then Enter; also allow Escape to clear.
+    search.addEventListener("search", () => {
+      // native clear in some browsers
+      if (search.value === "") {
+        searchQuery = "";
+        if (route.view === "search") navigateTo("/search?q=");
       }
     });
   }
-
-  document.getElementById("play-featured")?.addEventListener("click", () => {
-    const id = (document.getElementById("play-featured") as HTMLElement).dataset.gameId;
-    if (id) navigateTo(`/game/${id}`);
-  });
-
-  wireGameCards();
 }
 
 function wireGameCards(): void {
@@ -553,35 +633,78 @@ function wireGameCards(): void {
   });
 }
 
-function wireDetailEvents(): void {
-  document.getElementById("brand-home")?.addEventListener("click", (e) => {
-    e.preventDefault();
-    navigateTo("/");
+function wireHome(route: { view: View; q: string; gameId: string | null }): void {
+  wireCommon(route);
+  document.getElementById("play-featured")?.addEventListener("click", () => {
+    const id = (document.getElementById("play-featured") as HTMLElement).dataset.gameId;
+    if (id) navigateTo(`/game/${id}`);
   });
-  document.getElementById("back-home")?.addEventListener("click", () => navigateTo("/"));
-  document.getElementById("back-home-link")?.addEventListener("click", (e) => {
-    e.preventDefault();
-    navigateTo("/");
-  });
+  wireGameCards();
+}
 
-  const search = document.getElementById("search-input") as HTMLInputElement | null;
-  if (search) {
-    search.addEventListener("input", () => {
-      searchQuery = search.value;
-    });
-    search.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        // go home and show filtered results
-        navigateTo("/");
-      }
-    });
+function wireSearch(route: { view: View; q: string; gameId: string | null }): void {
+  wireCommon(route);
+  document.getElementById("back-home")?.addEventListener("click", () => navigateTo("/"));
+  wireGameCards();
+}
+
+function wireDetail(route: { view: View; q: string; gameId: string | null }): void {
+  wireCommon(route);
+  document.getElementById("back-home")?.addEventListener("click", () => navigateTo("/"));
+  document.getElementById("bc-home")?.addEventListener("click", (e) => { e.preventDefault(); navigateTo("/"); });
+  document.getElementById("start-play")?.addEventListener("click", () => {
+    const id = (document.getElementById("start-play") as HTMLElement | null)?.dataset.gameId;
+    if (id) navigateTo(`/play/${id}`);
+  });
+}
+
+function wirePlay(route: { view: View; q: string; gameId: string | null }): void {
+  wireCommon(route);
+  document.getElementById("back-home")?.addEventListener("click", () => navigateTo("/"));
+  document.getElementById("bc-home")?.addEventListener("click", (e) => { e.preventDefault(); navigateTo("/"); });
+  const backIntro = document.getElementById("back-to-intro");
+  backIntro?.addEventListener("click", () => {
+    const id = backIntro.dataset.gameId;
+    if (id) navigateTo(`/game/${id}`);
+  });
+  const bcGame = document.getElementById("bc-game");
+  bcGame?.addEventListener("click", (e) => {
+    e.preventDefault();
+    const id = route.gameId;
+    if (id) navigateTo(`/game/${id}`);
+  });
+}
+
+function render(): void {
+  const root = document.getElementById("app");
+  if (!root) return;
+
+  const route = getRoute();
+  if (route.view !== "play") {
+    destroyPhaser();
   }
+  // keep searchQuery in sync for topbar when not on search route
+  if (route.view === "search") searchQuery = route.q;
+
+  if (route.view === "search") {
+    root.innerHTML = renderSearch(route);
+    wireSearch(route);
+  } else if (route.view === "game" && route.gameId) {
+    root.innerHTML = renderGameDetail(route.gameId, route);
+    wireDetail(route);
+  } else if (route.view === "play" && route.gameId) {
+    root.innerHTML = renderPlay(route.gameId, route);
+    wirePlay(route);
+    requestAnimationFrame(() => mountPhaserForGame(route.gameId!));
+  } else {
+    root.innerHTML = renderHome(route);
+    wireHome(route);
+  }
+
+  startClock();
 }
 
 export function initApp(): void {
   window.addEventListener("hashchange", () => render());
   render();
 }
-
-
-
