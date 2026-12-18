@@ -1,7 +1,7 @@
 # NeonArcade
  整体设计与技术架构
 
-> 版本：v0.1（初稿） · 更新日期：2026-12-17
+> 版本：v1.0（首个正式版） · 更新日期：2026-12-18
 > 配套文档：[DEVELOPMENT.md](./DEVELOPMENT.md)（开发环境与测试） · [ROADMAP.md](./ROADMAP.md)（计划与进度）
 
 ## 1. 项目概述

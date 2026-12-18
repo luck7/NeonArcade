@@ -3,7 +3,11 @@
 
 基于浏览器的街机游戏合集：多个小型街机游戏 + 本地排行榜 + 统一设置。纯前端构建，开箱即玩。
 
+**在线试玩**：<https://luck7.github.io/NeonArcade/>（v1.0.0）
+
 **现已收录**：贪吃蛇 · 打砖块 · 陨石躲避（本地 Top 10 排行榜，支持键盘与触屏）
+
+**首页功能**：精选游戏 · 游戏搜索 · 游戏详情与面包屑导航 · 中英语言一键切换
 
 **技术栈**：Vite 8 · TypeScript 6 · Phaser 4 · Vitest 5 · ESLint 10
 
@@ -31,6 +35,7 @@ npm run preview    # 预览构建产物
 - [DESIGN.md](docs/DESIGN.md) — 整体设计、架构和技术选型
 - [DEVELOPMENT.md](docs/DEVELOPMENT.md) — 开发环境、启动和测试
 - [ROADMAP.md](docs/ROADMAP.md) — 计划与开发进度
+- [CHANGELOG.md](CHANGELOG.md) — 版本变更与发布说明
 
 ## 许可证
 
