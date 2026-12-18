@@ -51,7 +51,7 @@ export class MenuScene extends Phaser.Scene {
     this.entries = this.buildEntries();
 
     this.add
-      .text(BASE_WIDTH / 2, 30, "PixelArcade", {
+      .text(BASE_WIDTH / 2, 30, "NeonArcade", {
         fontFamily: "monospace",
         fontSize: "20px",
         color: "#ffffff",

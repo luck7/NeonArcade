@@ -9,7 +9,7 @@ export const CATALOG: Readonly<Record<Language, Readonly<Record<string, string>>
   "zh-CN": {
     "boot.loading": "加载中...",
 
-    "menu.subtitle": "像素街机 · 选择游戏",
+    "menu.subtitle": "霓虹街机 · 选择游戏",
     "menu.hint": "↑↓ 选择 · Enter 开始 · 触屏可点按",
     "menu.best": "最佳 {n}",
     "menu.leaderboard": "排行榜",
@@ -51,7 +51,7 @@ export const CATALOG: Readonly<Record<Language, Readonly<Record<string, string>>
   en: {
     "boot.loading": "Loading...",
 
-    "menu.subtitle": "Pixel Arcade · Select a game",
+    "menu.subtitle": "Neon Arcade · Select a game",
     "menu.hint": "↑↓ select · Enter start · tap to play",
     "menu.best": "Best {n}",
     "menu.leaderboard": "Leaderboard",
