@@ -1,6 +1,4 @@
-import Phaser from "phaser";
-import { gameConfig } from "./config";
-import { setupIntegerScaling } from "./services/display";
+import "./style.css";
+import { initApp } from "./web/app";
 
-const game = new Phaser.Game(gameConfig);
-setupIntegerScaling(game);
+initApp();

@@ -110,6 +110,10 @@ export class SettingsScene extends Phaser.Scene {
     this.inputService.onPress("confirm", () => this.confirm());
     this.inputService.onPress("back", () => {
       playSfx(this, "select");
+      if (typeof window !== "undefined" && document.getElementById("app")) {
+        window.location.hash = "#/";
+        return;
+      }
       this.scene.start("Menu");
     });
 
@@ -150,3 +154,4 @@ export class SettingsScene extends Phaser.Scene {
     this.hintText.setText(t("settings.hint"));
   }
 }
+
