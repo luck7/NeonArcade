@@ -20,6 +20,27 @@ const ALL_ACTIONS: readonly Action[] = [
   "back",
 ];
 
+type VirtualState = Partial<Record<Action, boolean>>;
+
+function readGlobalVirtual(action: Action): boolean {
+  if (typeof window === "undefined") return false;
+  const w = window as Window & { __neonVirtualInput?: VirtualState };
+  return w.__neonVirtualInput?.[action] === true;
+}
+
+export function setGlobalVirtualAction(action: Action, down: boolean): void {
+  if (typeof window === "undefined") return;
+  const w = window as Window & { __neonVirtualInput?: VirtualState };
+  const state = (w.__neonVirtualInput ??= {});
+  state[action] = down;
+}
+
+export function clearGlobalVirtualInput(): void {
+  if (typeof window === "undefined") return;
+  const w = window as Window & { __neonVirtualInput?: VirtualState };
+  w.__neonVirtualInput = {};
+}
+
 const KEY_MAP: Record<Action, readonly number[]> = {
   up: [Phaser.Input.Keyboard.KeyCodes.UP, Phaser.Input.Keyboard.KeyCodes.W],
   down: [Phaser.Input.Keyboard.KeyCodes.DOWN, Phaser.Input.Keyboard.KeyCodes.S],
@@ -53,7 +74,7 @@ export class InputService {
 
   /** Is the action currently held (keyboard OR virtual button)? */
   isDown(action: Action): boolean {
-    if (this.virtual.has(action)) return true;
+    if (this.virtual.has(action) || readGlobalVirtual(action)) return true;
     return this.keysByAction.get(action)?.some((key) => key.isDown) ?? false;
   }
 
