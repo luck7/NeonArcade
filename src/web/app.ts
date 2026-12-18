@@ -539,7 +539,6 @@ function renderPlay(gameId: string, route: { view: View; q: string; gameId: stri
           <aside class="play-side play-side-right">
             <div class="panel-card">
               <div class="panel-kicker">${esc(t("menu.playPage"))}</div>
-              <h2 class="panel-title">${esc(l === "zh-CN" ? "游戏控制" : "Game Controls")}</h2>
               <p class="panel-desc">${esc(l === "zh-CN" ? "你可以随时开始、暂停或继续当前游戏。" : "Start, pause, or resume the current game at any time.")}</p>
               <div class="play-actions">
                 <button class="btn-primary play-action-btn" id="btn-start" type="button">${esc(t("menu.start"))}</button>
