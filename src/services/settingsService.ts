@@ -4,15 +4,24 @@
  * defaults, partial updates are validated before being written.
  */
 import { DEFAULT_SETTINGS, normalizeSettings, type Settings } from "../core/settings";
-import { defaultBackend, readEnvelope, writeEnvelope, type StorageBackend } from "./storage";
+import {
+  createResilientBackend,
+  defaultBackend,
+  readEnvelope,
+  writeEnvelope,
+  type StorageBackend,
+} from "./storage";
 
 const STORAGE_KEY = "pixelarcade.settings";
 const SCHEMA_VERSION = 1;
 
 export class SettingsService {
   private cache: Settings | null = null;
+  private readonly backend: StorageBackend;
 
-  constructor(private readonly backend: StorageBackend = defaultBackend()) {}
+  constructor(backend: StorageBackend = defaultBackend()) {
+    this.backend = createResilientBackend(backend);
+  }
 
   /** Current settings (loaded once, then cached). */
   get(): Settings {

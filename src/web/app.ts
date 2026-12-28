@@ -12,12 +12,19 @@ import { t } from "../services/i18n";
 import type { IconName } from "../games/icons";
 import { ICONS } from "../games/icons";
 
-type View = "home" | "search" | "game" | "play";
+type View = "home" | "search" | "game" | "play" | "menu" | "leaderboard" | "settings";
+type Route = { view: View; gameId: string | null; q: string };
+type SystemSceneKey = "Menu" | "Leaderboard" | "Settings";
 
 let phaserGame: Phaser.Game | null = null;
 let currentPlayGameId: string | null = null;
+let currentSceneKey: string | null = null;
 let searchQuery = "";
 let clockTimer: number | null = null;
+let mountGeneration = 0;
+let mountFrame: number | null = null;
+let mountFailed = false;
+const mountWaiters = new Set<() => void>();
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
@@ -86,7 +93,12 @@ function formatDate(d: Date): string {
 }
 
 function getPlayerName(): string {
-  const stored = localStorage.getItem("neonarcade.playerName");
+  let stored: string | null = null;
+  try {
+    stored = globalThis.localStorage?.getItem("neonarcade.playerName") ?? null;
+  } catch {
+    // Storage can be disabled by the browser; the rest of the app still works.
+  }
   if (stored && stored.trim()) return stored.trim();
   return lang() === "zh-CN" ? "电玩玩家" : "ArcadePlayer";
 }
@@ -120,7 +132,7 @@ function filteredGames(query: string) {
   });
 }
 
-function getRoute(): { view: View; gameId: string | null; q: string } {
+function getRoute(): Route {
   const hash = window.location.hash.replace(/^#/, "") || "/";
   const [pathPart, queryPart = ""] = hash.split("?");
   const params = new URLSearchParams(queryPart);
@@ -130,11 +142,16 @@ function getRoute(): { view: View; gameId: string | null; q: string } {
   const game = pathPart.match(/^\/game\/([a-z0-9-]+)$/);
   if (game) return { view: "game", gameId: game[1], q };
   if (pathPart === "/search") return { view: "search", gameId: null, q };
+  if (pathPart === "/menu") return { view: "menu", gameId: null, q };
+  if (pathPart === "/leaderboard") return { view: "leaderboard", gameId: null, q };
+  if (pathPart === "/settings") return { view: "settings", gameId: null, q };
   return { view: "home", gameId: null, q };
 }
 
 function navigateTo(path: string): void {
-  window.location.hash = path;
+  const hash = path.startsWith("#") ? path : `#${path}`;
+  if (window.location.hash === hash) render();
+  else window.location.hash = hash;
 }
 
 function renderTopbar(route: { view: View; q: string; gameId: string | null }): string {
@@ -162,6 +179,11 @@ function renderTopbar(route: { view: View; q: string; gameId: string | null }): 
       </span>
       <input id="search-input" class="search-input" type="search" placeholder="${esc(t("menu.search"))}" value="${esc(q)}" autocomplete="off" spellcheck="false" />
     </div>
+    <nav class="system-nav" aria-label="${esc(t("menu.allGames"))}">
+      <a class="nav-link${route.view === "menu" ? " active" : ""}" href="#/menu">${esc(t("menu.allGames"))}</a>
+      <a class="nav-link${route.view === "leaderboard" ? " active" : ""}" href="#/leaderboard">${esc(t("menu.leaderboard"))}</a>
+      <a class="nav-link${route.view === "settings" ? " active" : ""}" href="#/settings">${esc(t("menu.settings"))}</a>
+    </nav>
     <div class="nav-right">
       <button class="lang-btn" id="lang-toggle" type="button" aria-label="Switch language">${esc(t("menu.langSwitch"))}</button>
       <div class="clock" id="clock" title="${esc(formatDate(now))} ${esc(formatTime(now))}">
@@ -509,6 +531,7 @@ function renderPlay(gameId: string, route: { view: View; q: string; gameId: stri
                 <div class="stage-hint" id="play-status-text">${esc(t("menu.running"))}</div>
               </div>
               <div id="game-container"></div>
+              ${renderGameError()}
               <div class="virtual-controls" aria-label="Virtual controls">
                 <div class="virtual-pause-wrap">
                   <button class="virtual-pause-btn" id="btn-pause-virtual" type="button" aria-label="${esc(t("menu.pause"))}" title="${esc(t("menu.pause"))}">
@@ -560,13 +583,184 @@ function renderPlay(gameId: string, route: { view: View; q: string; gameId: stri
   `;
 }
 
-function destroyPhaser(): void {
-  if (phaserGame) {
-    phaserGame.destroy(true);
-    phaserGame = null;
+function getSystemSceneKey(view: View): SystemSceneKey | null {
+  if (view === "menu") return "Menu";
+  if (view === "leaderboard") return "Leaderboard";
+  if (view === "settings") return "Settings";
+  return null;
+}
+
+function renderGameError(): string {
+  return `<div id="game-error" class="game-error" role="alert" hidden>
+    <span id="game-error-text"></span>
+    <button id="btn-retry" class="btn-secondary" type="button">${esc(t("menu.retry"))}</button>
+  </div>`;
+}
+
+function renderSystemScene(sceneKey: SystemSceneKey, route: Route): string {
+  const l = lang();
+  const title = sceneKey === "Menu"
+    ? t("menu.allGames")
+    : sceneKey === "Leaderboard" ? t("board.title") : t("settings.title");
+  const hint = sceneKey === "Menu"
+    ? t("menu.hint")
+    : sceneKey === "Leaderboard" ? t("board.hint") : t("settings.hint");
+
+  return `
+    ${renderTopbar(route)}
+    <main class="page">
+      <div class="detail-view">
+        <div class="breadcrumbs">
+          <a href="#/" id="bc-home">${esc(l === "zh-CN" ? "首页" : "Home")}</a>
+          <span class="sep">/</span>
+          <span>${esc(title)}</span>
+        </div>
+        <button class="back-link" id="back-home" type="button">
+          <span class="arr">←</span>
+          <span>${esc(t("menu.backHome"))}</span>
+        </button>
+        <div class="game-stage system-stage">
+          <div class="stage-top">
+            <div class="stage-title"><span class="stage-dot"></span><span>${esc(title)}</span></div>
+            <div class="stage-hint">${esc(hint)}</div>
+          </div>
+          <div id="game-container"></div>
+          ${renderGameError()}
+        </div>
+      </div>
+    </main>
+    <footer class="footer">
+      <span>NeonArcade</span> · ${l === "zh-CN" ? "经典街机游戏合集" : "Classic arcade collection"} · © 2026
+    </footer>
+  `;
+}
+
+function wireSystemScene(route: Route, sceneKey: SystemSceneKey): void {
+  wireCommon(route);
+  document.getElementById("back-home")?.addEventListener("click", () => navigateTo("/"));
+  document.getElementById("bc-home")?.addEventListener("click", (event) => {
+    event.preventDefault();
+    navigateTo("/");
+  });
+  document.getElementById("btn-retry")?.addEventListener("click", () => {
+    destroyPhaser();
+    mountPhaserScene(sceneKey, null);
+  });
+}
+
+function cancelScheduledMount(): void {
+  if (mountFrame !== null) {
+    cancelAnimationFrame(mountFrame);
+    mountFrame = null;
   }
+}
+
+function cancelPendingMountWaits(): void {
+  const waiters = [...mountWaiters];
+  mountWaiters.clear();
+  for (const cancel of waiters) cancel();
+}
+
+function destroyPhaser(): void {
+  mountGeneration += 1;
+  mountFailed = false;
+  cancelPendingMountWaits();
+  cancelScheduledMount();
+  const game = phaserGame;
+  phaserGame = null;
   currentPlayGameId = null;
+  currentSceneKey = null;
+  if (game) {
+    const canvas = game.canvas;
+    try {
+      game.destroy(true);
+    } catch (error) {
+      // A failed destroy must not prevent the DOM route from changing.
+      console.error("[arcade] Failed to destroy Phaser game", error);
+    }
+    // Phaser defers destroy() until its next frame. Remove the old canvas now
+    // so a failed boot cannot leave it behind when a replacement is mounted.
+    if (canvas?.parentNode) canvas.parentNode.removeChild(canvas);
+  }
   clearGlobalVirtualInput();
+}
+
+function schedulePhaserMount(mount: () => void): void {
+  cancelScheduledMount();
+  const generation = mountGeneration;
+  mountFrame = requestAnimationFrame(() => {
+    mountFrame = null;
+    if (generation !== mountGeneration) return;
+    try {
+      mount();
+    } catch (error) {
+      if (generation === mountGeneration) showMountError(error);
+    }
+  });
+}
+
+function isCurrentMount(game: Phaser.Game, generation: number): boolean {
+  return phaserGame === game && generation === mountGeneration;
+}
+
+function clearMountError(): void {
+  mountFailed = false;
+  const errorElement = document.getElementById("game-error");
+  if (errorElement) errorElement.hidden = true;
+}
+
+function isMountErrorVisible(): boolean {
+  const errorElement = document.getElementById("game-error");
+  return mountFailed || (errorElement !== null && !errorElement.hidden);
+}
+
+function showMountError(error: unknown): void {
+  console.error("[arcade] Failed to start Phaser scene", error);
+  mountFailed = true;
+  const errorText = document.getElementById("game-error-text");
+  const errorElement = document.getElementById("game-error");
+  if (errorText) errorText.textContent = t("menu.loadError");
+  if (errorElement) errorElement.hidden = false;
+}
+
+function waitForGameReady(game: Phaser.Game): Promise<boolean> {
+  // Game.isBooted is set during boot(), before the renderer/textures are
+  // ready. SceneManager.isBooted flips on the actual Core READY event.
+  if (game.scene.isBooted) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    function cleanup(): void {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      mountWaiters.delete(cancel);
+      game.events.off(Phaser.Core.Events.READY, onReady);
+      game.events.off(Phaser.Core.Events.DESTROY, onDestroy);
+    }
+    function finish(ready: boolean): void {
+      cleanup();
+      resolve(ready);
+    }
+    function onReady(): void {
+      finish(true);
+    }
+    function onDestroy(): void {
+      finish(false);
+    }
+    function cancel(): void {
+      finish(false);
+    }
+    mountWaiters.add(cancel);
+    // A renderer/boot failure does not necessarily emit DESTROY. Do not leave
+    // an async mount pending forever when that happens.
+    timer = setTimeout(() => finish(false), 10_000);
+    try {
+      game.events.once(Phaser.Core.Events.READY, onReady);
+      game.events.once(Phaser.Core.Events.DESTROY, onDestroy);
+    } catch (error) {
+      cleanup();
+      throw error;
+    }
+  });
 }
 
 function getActiveGameSceneKey(game: Phaser.Game): string | null {
@@ -579,53 +773,97 @@ function getActiveGameSceneKey(game: Phaser.Game): string | null {
   return null;
 }
 
-async function bootAndStart(game: Phaser.Game, sceneKey: string): Promise<void> {
-  const { loadGameScenes } = await import("../games/scenes");
-  const { SOUNDS } = await import("../services/sounds");
-  const { MenuScene } = await import("../scenes/MenuScene");
-  const { LeaderboardScene } = await import("../scenes/LeaderboardScene");
-  const { SettingsScene } = await import("../scenes/SettingsScene");
-  const { GameOverScene } = await import("../scenes/GameOverScene");
+async function bootAndStart(
+  game: Phaser.Game,
+  sceneKey: string,
+  generation: number,
+  requireGameScene: boolean,
+): Promise<void> {
+  try {
+    const [
+      { loadGameScenes },
+      { SOUNDS },
+      { MenuScene },
+      { LeaderboardScene },
+      { SettingsScene },
+      { GameOverScene },
+    ] = await Promise.all([
+      import("../games/scenes"),
+      import("../services/sounds"),
+      import("../scenes/MenuScene"),
+      import("../scenes/LeaderboardScene"),
+      import("../scenes/SettingsScene"),
+      import("../scenes/GameOverScene"),
+    ]);
+    if (!isCurrentMount(game, generation)) return;
 
-  await new Promise<void>((resolve) => {
-    if (game.isBooted) { resolve(); return; }
-    game.events.once(Phaser.Core.Events.READY, () => resolve());
-  });
+    const ready = await waitForGameReady(game);
+    if (!isCurrentMount(game, generation)) return;
+    if (!ready) {
+      showMountError(new Error("Phaser boot did not complete"));
+      return;
+    }
 
-  if (!game.scene.getScene("Menu")) game.scene.add("Menu", MenuScene, false);
-  if (!game.scene.getScene("Leaderboard")) game.scene.add("Leaderboard", LeaderboardScene, false);
-  if (!game.scene.getScene("Settings")) game.scene.add("Settings", SettingsScene, false);
-  if (!game.scene.getScene("GameOver")) game.scene.add("GameOver", GameOverScene, false);
+    if (!game.scene.getScene("Menu")) game.scene.add("Menu", MenuScene, false);
+    if (!game.scene.getScene("Leaderboard")) game.scene.add("Leaderboard", LeaderboardScene, false);
+    if (!game.scene.getScene("Settings")) game.scene.add("Settings", SettingsScene, false);
+    if (!game.scene.getScene("GameOver")) game.scene.add("GameOver", GameOverScene, false);
 
-  const bootKey = "__web_boot__";
-  class WebBootScene extends Phaser.Scene {
-    private ready!: Promise<void>;
-    constructor() { super(bootKey); }
-    preload(): void {
-      for (const [key, url] of Object.entries(SOUNDS)) {
-        this.load.audio(key, url);
+    const bootKey = "__web_boot__";
+    class WebBootScene extends Phaser.Scene {
+      private ready: Promise<void> = Promise.resolve();
+      private loadError: unknown = null;
+      private failed = false;
+
+      constructor() { super(bootKey); }
+
+      preload(): void {
+        for (const [key, url] of Object.entries(SOUNDS)) {
+          this.load.audio(key, url);
+        }
+        this.ready = loadGameScenes(game, requireGameScene ? sceneKey : undefined).catch((error: unknown) => {
+          this.loadError = error;
+          this.failed = true;
+        });
       }
-      this.ready = loadGameScenes(game);
-    }
-    async create(): Promise<void> {
-      await this.ready;
-      this.scene.start(sceneKey);
-    }
-  }
 
-  if (!game.scene.getScene(bootKey)) {
-    game.scene.add(bootKey, WebBootScene, true);
-  } else {
-    game.scene.start(bootKey);
+      async create(): Promise<void> {
+        try {
+          await this.ready;
+          if (!isCurrentMount(game, generation)) return;
+          if (this.failed) throw this.loadError;
+          this.scene.start(sceneKey);
+        } catch (error) {
+          if (isCurrentMount(game, generation)) showMountError(error);
+        }
+      }
+    }
+
+    if (!isCurrentMount(game, generation)) return;
+    if (!game.scene.getScene(bootKey)) {
+      game.scene.add(bootKey, WebBootScene, true);
+    } else {
+      game.scene.start(bootKey);
+    }
+  } catch (error) {
+    if (isCurrentMount(game, generation)) showMountError(error);
   }
 }
 
 function mountPhaserForGame(gameId: string): void {
   const entry = gameRegistry.get(gameId);
   if (!entry) return;
+  mountPhaserScene(entry.sceneKey, gameId);
+}
 
-  // Reuse the existing game instance when switching language on the same play page.
-  if (phaserGame && currentPlayGameId === gameId) {
+function mountPhaserScene(sceneKey: string, gameId: string | null): void {
+  // Reuse the existing game instance when switching language on the same page.
+  if (
+    phaserGame &&
+    currentSceneKey === sceneKey &&
+    currentPlayGameId === gameId &&
+    !isMountErrorVisible()
+  ) {
     const canvas = phaserGame.canvas;
     const container = document.getElementById("game-container");
     if (canvas && container && canvas.parentElement !== container) {
@@ -636,6 +874,7 @@ function mountPhaserForGame(gameId: string): void {
   }
 
   destroyPhaser();
+  clearMountError();
 
   const config: Phaser.Types.Core.GameConfig = {
     ...gameConfig,
@@ -643,10 +882,18 @@ function mountPhaserForGame(gameId: string): void {
     scene: undefined,
   };
 
-  phaserGame = new Phaser.Game(config);
-  currentPlayGameId = gameId;
-  setupIntegerScaling(phaserGame);
-  void bootAndStart(phaserGame, entry.sceneKey);
+  try {
+    const game = new Phaser.Game(config);
+    phaserGame = game;
+    currentPlayGameId = gameId;
+    currentSceneKey = sceneKey;
+    const generation = mountGeneration;
+    setupIntegerScaling(game);
+    void bootAndStart(game, sceneKey, generation, gameId !== null);
+  } catch (error) {
+    destroyPhaser();
+    showMountError(error);
+  }
 }
 
 function startClock(): void {
@@ -675,6 +922,14 @@ function wireCommon(route: { view: View; q: string; gameId: string | null }): vo
     const routeNow = getRoute();
     // On play page, re-render the DOM shell but keep the running Phaser game.
     render({ preservePlayGame: routeNow.view === "play" });
+  });
+
+  document.querySelectorAll<HTMLAnchorElement>(".nav-link[href^='#/']").forEach((link) => {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      const href = link.getAttribute("href");
+      if (href) navigateTo(href);
+    });
   });
 
   const search = document.getElementById("search-input") as HTMLInputElement | null;
@@ -877,8 +1132,20 @@ function wirePlay(route: { view: View; q: string; gameId: string | null }): void
   });
 
   const gameId = route.gameId;
+  document.getElementById("btn-retry")?.addEventListener("click", () => {
+    if (!gameId) return;
+    destroyPhaser();
+    mountPhaserForGame(gameId);
+    setPlayStatus(false);
+  });
   document.getElementById("btn-start")?.addEventListener("click", () => {
     if (!gameId) return;
+    if (isMountErrorVisible()) {
+      destroyPhaser();
+      mountPhaserForGame(gameId);
+      setPlayStatus(false);
+      return;
+    }
     if (!phaserGame) { mountPhaserForGame(gameId); setPlayStatus(false); return; }
     const active = getActiveGameSceneKey(phaserGame) ?? gameId;
     if (phaserGame.scene.getScene(active)) {
@@ -926,8 +1193,11 @@ function render(options?: { preservePlayGame?: boolean }): void {
   if (!root) return;
 
   const route = getRoute();
+  const systemSceneKey = getSystemSceneKey(route.view);
   const preservePlayGame = options?.preservePlayGame === true && route.view === "play";
-  if (route.view !== "play" && !preservePlayGame) {
+  // Every ordinary render invalidates pending mounts, including play -> play
+  // navigation. Only the language-toggle path explicitly preserves a game.
+  if (!preservePlayGame) {
     destroyPhaser();
   }
   // keep searchQuery in sync for topbar when not on search route
@@ -940,9 +1210,16 @@ function render(options?: { preservePlayGame?: boolean }): void {
     root.innerHTML = renderGameDetail(route.gameId, route);
     wireDetail(route);
   } else if (route.view === "play" && route.gameId) {
-    root.innerHTML = renderPlay(route.gameId, route);
+    const gameId = route.gameId;
+    const gameEntry = gameRegistry.get(gameId);
+    if (!gameEntry) destroyPhaser();
+    root.innerHTML = renderPlay(gameId, route);
     wirePlay(route);
-    requestAnimationFrame(() => mountPhaserForGame(route.gameId!));
+    if (gameEntry) schedulePhaserMount(() => mountPhaserForGame(gameId));
+  } else if (systemSceneKey) {
+    root.innerHTML = renderSystemScene(systemSceneKey, route);
+    wireSystemScene(route, systemSceneKey);
+    schedulePhaserMount(() => mountPhaserScene(systemSceneKey, null));
   } else {
     root.innerHTML = renderHome(route);
     wireHome(route);

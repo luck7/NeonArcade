@@ -23,7 +23,7 @@ vi.mock("phaser", () => {
 });
 
 import { GAME_ENTRIES } from "../../src/games/entries";
-import { GAME_SCENE_LOADERS } from "../../src/games/scenes";
+import { GAME_SCENE_LOADERS, loadGameScenes } from "../../src/games/scenes";
 
 describe("GAME_SCENE_LOADERS", () => {
   it("has exactly one loader per catalogue entry", () => {
@@ -45,5 +45,21 @@ describe("GAME_SCENE_LOADERS", () => {
     // Scene classes expose Phaser's lifecycle hooks on the prototype.
     const proto = (scene as unknown as { prototype: Record<string, unknown> }).prototype;
     expect(proto).toBeDefined();
+  });
+
+  it("queued scene additions count as loaded instead of failing the required check", async () => {
+    const added: string[] = [];
+    const game = {
+      scene: {
+        getScene: () => null,
+        add: (key: string) => {
+          added.push(key);
+          return null;
+        },
+      },
+    } as unknown as Parameters<typeof loadGameScenes>[0];
+
+    await expect(loadGameScenes(game, "snake")).resolves.toBeUndefined();
+    expect(added).toContain("snake");
   });
 });

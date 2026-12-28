@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   createMemoryBackend,
+  createResilientBackend,
   defaultBackend,
   readEnvelope,
   writeEnvelope,
@@ -96,5 +97,74 @@ describe("storage envelope", () => {
     const backend = createMemoryBackend({ a: "1" });
     expect(backend.getItem("a")).toBe("1");
     expect(backend.getItem("missing")).toBeNull();
+  });
+
+  it("后端读取异常时返回 fallback", () => {
+    const backend = {
+      getItem: () => {
+        throw new Error("read denied");
+      },
+      setItem: () => undefined,
+    };
+    expect(readEnvelope(backend, KEY, 1, { d: 1 })).toEqual({ d: 1 });
+  });
+
+  it("resilient backend 在主后端失效后继续使用内存", () => {
+    const memory = createMemoryBackend();
+    let failReads = false;
+    let failWrites = false;
+    const primary = {
+      getItem: (key: string) => {
+        if (failReads) throw new Error("read denied");
+        return memory.getItem(key);
+      },
+      setItem: (key: string, value: string) => {
+        if (failWrites) throw new Error("write denied");
+        memory.setItem(key, value);
+      },
+    };
+    const backend = createResilientBackend(primary);
+
+    backend.setItem(KEY, "first");
+    expect(memory.getItem(KEY)).toBe("first");
+    failReads = true;
+    failWrites = true;
+    expect(backend.getItem(KEY)).toBe("first");
+    backend.setItem(KEY, "second");
+    expect(backend.getItem(KEY)).toBe("second");
+    expect(memory.getItem(KEY)).toBe("first");
+  });
+
+  it("resilient backend 在首次读写失败时也不抛错", () => {
+    const backend = createResilientBackend({
+      getItem: () => {
+        throw new Error("read denied");
+      },
+      setItem: () => {
+        throw new Error("write denied");
+      },
+    });
+    expect(backend.getItem(KEY)).toBeNull();
+    backend.setItem(KEY, "memory-only");
+    expect(backend.getItem(KEY)).toBe("memory-only");
+  });
+
+  it("主后端删除键时同步清除内存镜像", () => {
+    const memory = createMemoryBackend({ [KEY]: "value" });
+    let failReads = false;
+    const backend = createResilientBackend({
+      getItem: (key) => {
+        if (failReads) throw new Error("read denied");
+        return memory.getItem(key);
+      },
+      setItem: (key, value) => memory.setItem(key, value),
+      removeItem: (key) => memory.removeItem?.(key),
+    });
+
+    expect(backend.getItem(KEY)).toBe("value");
+    memory.removeItem?.(KEY);
+    expect(backend.getItem(KEY)).toBeNull();
+    failReads = true;
+    expect(backend.getItem(KEY)).toBeNull();
   });
 });

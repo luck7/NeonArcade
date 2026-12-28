@@ -22,7 +22,13 @@ export const GAME_SCENE_LOADERS: Readonly<
  * (dormant, `autoStart = false`). Individual failures are logged and skipped
  * — the rest of the arcade stays playable.
  */
-export async function loadGameScenes(game: Phaser.Game): Promise<void> {
+export async function loadGameScenes(
+  game: Phaser.Game,
+  requiredSceneKey?: string,
+): Promise<void> {
+  // SceneManager may queue additions while a scene is being processed. Track
+  // successful requests ourselves instead of treating a queued add as a failure.
+  const loadedSceneKeys = new Set<string>();
   await Promise.all(
     GAME_ENTRIES.map(async (entry) => {
       const load = GAME_SCENE_LOADERS[entry.sceneKey];
@@ -32,10 +38,23 @@ export async function loadGameScenes(game: Phaser.Game): Promise<void> {
       }
       try {
         const scene = await load();
-        game.scene.add(entry.sceneKey, scene, false);
+        if (!game.scene.getScene(entry.sceneKey)) {
+          game.scene.add(entry.sceneKey, scene, false);
+        }
+        loadedSceneKeys.add(entry.sceneKey);
       } catch (error) {
         console.error(`[games] failed to load scene "${entry.sceneKey}"`, error);
       }
     }),
   );
+
+  // Other games may remain playable, but the requested game scene must have
+  // been loaded or registered (including one queued by SceneManager).
+  if (
+    requiredSceneKey &&
+    !loadedSceneKeys.has(requiredSceneKey) &&
+    !game.scene.getScene(requiredSceneKey)
+  ) {
+    throw new Error(`Required scene "${requiredSceneKey}" could not be loaded`);
+  }
 }

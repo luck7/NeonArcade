@@ -92,4 +92,20 @@ describe("ScoreService", () => {
     service.clearGame("demo");
     expect(service.addScore("demo", 5, 2)).toEqual({ rank: 1, isRecord: true });
   });
+
+  it("存储读写异常时保留当前会话中的分数", () => {
+    const failingBackend: StorageBackend = {
+      getItem: () => {
+        throw new Error("read denied");
+      },
+      setItem: () => {
+        throw new Error("write denied");
+      },
+    };
+    const resilientService = new ScoreService(failingBackend);
+    expect(resilientService.addScore("demo", 42, 1)).toEqual({ rank: 1, isRecord: true });
+    expect(resilientService.getScores("demo")).toEqual([{ score: 42, at: 1 }]);
+    expect(resilientService.clearGame("demo")).toBe(true);
+    expect(resilientService.getScores("demo")).toEqual([]);
+  });
 });
