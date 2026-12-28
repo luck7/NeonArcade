@@ -4,6 +4,7 @@
  */
 import type Phaser from "phaser";
 import { scoreService } from "../services";
+import type { AddScoreResult } from "../services/scoreService";
 
 export interface RunResult {
   /** Registry/scene id of the game that was played. */
@@ -16,6 +17,12 @@ export interface RunResult {
 }
 
 export function finishGame(scene: Phaser.Scene, run: RunResult): void {
-  const saved = scoreService.addScore(run.gameId, run.score);
+  let saved: AddScoreResult = { rank: null, isRecord: false };
+  try {
+    saved = scoreService.addScore(run.gameId, run.score);
+  } catch (error) {
+    // A storage or persistence failure must not prevent the settlement screen.
+    console.error("[arcade] Failed to save run score", error);
+  }
   scene.scene.start("GameOver", { ...run, ...saved });
 }

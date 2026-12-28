@@ -5,6 +5,7 @@ import { playSfx } from "../services/audio";
 import { scoreService } from "../services";
 import { t } from "../services/i18n";
 import { InputService } from "../services/input";
+import { returnToArcadeMenu } from "./navigation";
 
 const ROW_Y0 = 46;
 const ROW_STEP = 11;
@@ -197,10 +198,23 @@ export class LeaderboardScene extends Phaser.Scene {
         return;
       }
       this.disarmClear();
-      scoreService.clearGame(this.currentGameId);
+      let cleared = false;
+      let clearFailed = false;
+      try {
+        cleared = scoreService.clearGame(this.currentGameId);
+      } catch (error) {
+        clearFailed = true;
+        console.error("[arcade] Failed to clear leaderboard", error);
+      }
       playSfx(this, "hurt");
-      this.statusText.setText(t("board.cleared"));
-      this.time.delayedCall(1500, () => this.statusText.setText(""));
+      if (clearFailed) {
+        this.statusText.setText(t("board.clearFailed"));
+      } else if (cleared) {
+        this.statusText.setText(t("board.cleared"));
+        this.time.delayedCall(1500, () => this.statusText.setText(""));
+      } else {
+        this.statusText.setText(t("board.empty"));
+      }
       this.refresh();
       return;
     }
@@ -215,11 +229,7 @@ export class LeaderboardScene extends Phaser.Scene {
 
   private goMenu(): void {
     playSfx(this, "select");
-    if (typeof window !== "undefined" && document.getElementById("app")) {
-      window.location.hash = "#/";
-      return;
-    }
-    this.scene.start("Menu");
+    returnToArcadeMenu(this);
   }
 }
 

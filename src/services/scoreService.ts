@@ -4,7 +4,13 @@
  * entries are sanitized on read, never crash the game.
  */
 import { mergeScoreboard, sanitizeScoreboard, type ScoreRecord } from "../core/score";
-import { defaultBackend, readEnvelope, writeEnvelope, type StorageBackend } from "./storage";
+import {
+  createResilientBackend,
+  defaultBackend,
+  readEnvelope,
+  writeEnvelope,
+  type StorageBackend,
+} from "./storage";
 
 const STORAGE_KEY = "pixelarcade.scores";
 const SCHEMA_VERSION = 1;
@@ -30,7 +36,11 @@ function sanitizeScoresData(raw: unknown): ScoresData {
 }
 
 export class ScoreService {
-  constructor(private readonly backend: StorageBackend = defaultBackend()) {}
+  private readonly backend: StorageBackend;
+
+  constructor(backend: StorageBackend = defaultBackend()) {
+    this.backend = createResilientBackend(backend);
+  }
 
   private load(): ScoresData {
     const raw = readEnvelope<unknown>(this.backend, STORAGE_KEY, SCHEMA_VERSION, {});

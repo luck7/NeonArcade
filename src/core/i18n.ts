@@ -47,6 +47,8 @@ export const CATALOG: Readonly<Record<Language, Readonly<Record<string, string>>
     "menu.pause": "暂停",
     "menu.resume": "继续",
     "menu.restart": "重开",
+    "menu.retry": "重试",
+    "menu.loadError": "场景加载失败，请重试。",
     "menu.paused": "已暂停",
     "menu.running": "进行中",
     "menu.langSwitch": "English",
@@ -72,6 +74,7 @@ export const CATALOG: Readonly<Record<Language, Readonly<Record<string, string>>
     "board.clear": "清空记录",
     "board.confirm": "再次确认清空",
     "board.cleared": "已清空",
+    "board.clearFailed": "无法清空记录，请重试。",
     "board.back": "返回",
 
     "settings.title": "设置",
@@ -128,6 +131,8 @@ export const CATALOG: Readonly<Record<Language, Readonly<Record<string, string>>
     "menu.pause": "Pause",
     "menu.resume": "Resume",
     "menu.restart": "Restart",
+    "menu.retry": "Retry",
+    "menu.loadError": "The scene could not be loaded. Please try again.",
     "menu.paused": "Paused",
     "menu.running": "Running",
     "menu.langSwitch": "中文",
@@ -153,6 +158,7 @@ export const CATALOG: Readonly<Record<Language, Readonly<Record<string, string>>
     "board.clear": "Clear records",
     "board.confirm": "Press again to confirm",
     "board.cleared": "Cleared",
+    "board.clearFailed": "Could not clear records. Please try again.",
     "board.back": "Back",
 
     "settings.title": "Settings",

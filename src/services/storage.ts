@@ -7,6 +7,7 @@
 export interface StorageBackend {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 /** In-memory backend — used in tests and as a fallback when localStorage is unavailable. */
@@ -18,6 +19,43 @@ export function createMemoryBackend(
     getItem: (key) => map.get(key) ?? null,
     setItem: (key, value) => {
       map.set(key, value);
+    },
+    removeItem: (key) => {
+      map.delete(key);
+    },
+  };
+}
+
+/**
+ * Keep a session usable when a storage backend becomes unavailable.
+ * Writes are mirrored to memory first; after a primary failure all subsequent
+ * operations use that memory backend instead of returning stale primary data.
+ */
+export function createResilientBackend(primary: StorageBackend): StorageBackend {
+  const fallback = createMemoryBackend();
+  let useFallback = false;
+
+  return {
+    getItem: (key) => {
+      if (useFallback) return fallback.getItem(key);
+      try {
+        const value = primary.getItem(key);
+        if (value === null) fallback.removeItem?.(key);
+        else fallback.setItem(key, value);
+        return value;
+      } catch {
+        useFallback = true;
+        return fallback.getItem(key);
+      }
+    },
+    setItem: (key, value) => {
+      fallback.setItem(key, value);
+      if (useFallback) return;
+      try {
+        primary.setItem(key, value);
+      } catch {
+        useFallback = true;
+      }
     },
   };
 }
@@ -63,7 +101,12 @@ export function readEnvelope<T>(
   fallback: T,
   migrate?: (fromVersion: number, data: unknown) => T | undefined,
 ): T {
-  const raw = backend.getItem(key);
+  let raw: string | null;
+  try {
+    raw = backend.getItem(key);
+  } catch {
+    return fallback;
+  }
   if (raw === null) return fallback;
 
   let parsed: unknown;

@@ -54,4 +54,22 @@ describe("SettingsService", () => {
     backend.setItem("pixelarcade.settings", "corrupt-externally");
     expect(service.get()).toBe(first);
   });
+
+  it("存储读写异常时仍可更新当前会话设置", () => {
+    const failingService = new SettingsService({
+      getItem: () => {
+        throw new Error("read denied");
+      },
+      setItem: () => {
+        throw new Error("write denied");
+      },
+    });
+    expect(failingService.update({ muted: true, language: "en" })).toEqual({
+      ...DEFAULT_SETTINGS,
+      muted: true,
+      language: "en",
+    });
+    expect(failingService.get().muted).toBe(true);
+    expect(failingService.reset()).toEqual(DEFAULT_SETTINGS);
+  });
 });

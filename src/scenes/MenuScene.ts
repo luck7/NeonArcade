@@ -7,6 +7,7 @@ import { scoreService } from "../services";
 import { t } from "../services/i18n";
 import { InputService } from "../services/input";
 import { createPixelIcon } from "../ui/pixelIcon";
+import { navigateFromScene } from "./navigation";
 
 const FIRST_ITEM_Y = 66;
 const ITEM_SPACING = 20;
@@ -155,6 +156,13 @@ export class MenuScene extends Phaser.Scene {
     this.selected = index;
     this.refreshSelection();
     playSfx(this, "select");
-    this.scene.start(entry.sceneKey);
+
+    if (entry.kind === "game" && entry.gameId) {
+      navigateFromScene(this, `/play/${entry.gameId}`, entry.sceneKey);
+    } else if (entry.sceneKey === "Leaderboard" || entry.sceneKey === "Settings") {
+      navigateFromScene(this, `/${entry.sceneKey.toLowerCase()}`, entry.sceneKey);
+    } else {
+      this.scene.start(entry.sceneKey);
+    }
   }
 }

@@ -3,6 +3,7 @@ import { BASE_HEIGHT, BASE_WIDTH } from "../core/display";
 import { playSfx } from "../services/audio";
 import { t, tOr } from "../services/i18n";
 import { InputService } from "../services/input";
+import { returnToArcadeMenu } from "./navigation";
 
 export interface GameOverPayload {
   /** Scene key of the game to replay. */
@@ -136,11 +137,7 @@ export class GameOverScene extends Phaser.Scene {
 
   private backToMenu(): void {
     playSfx(this, "select");
-    if (typeof window !== "undefined" && document.getElementById("app")) {
-      window.location.hash = "#/";
-      return;
-    }
-    this.scene.start("Menu");
+    returnToArcadeMenu(this);
   }
 }
 

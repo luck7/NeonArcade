@@ -5,6 +5,7 @@ import { playSfx } from "../services/audio";
 import { settingsService } from "../services";
 import { t } from "../services/i18n";
 import { InputService } from "../services/input";
+import { returnToArcadeMenu } from "./navigation";
 
 interface Row {
   labelKey: string;
@@ -110,11 +111,7 @@ export class SettingsScene extends Phaser.Scene {
     this.inputService.onPress("confirm", () => this.confirm());
     this.inputService.onPress("back", () => {
       playSfx(this, "select");
-      if (typeof window !== "undefined" && document.getElementById("app")) {
-        window.location.hash = "#/";
-        return;
-      }
-      this.scene.start("Menu");
+      returnToArcadeMenu(this);
     });
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
