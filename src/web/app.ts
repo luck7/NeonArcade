@@ -859,7 +859,10 @@ async function mountPhaserScene(sceneKey: string, gameId: string | null): Promis
     return;
   }
 
-  destroyPhaser();
+  // render() and the explicit retry/start paths already destroy the previous
+  // game. Calling destroyPhaser() unconditionally here would also abort the
+  // virtual-control listeners that wirePlay() just installed for this render.
+  if (phaserGame) destroyPhaser();
   clearMountError();
   const generation = mountGeneration;
 
