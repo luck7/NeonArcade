@@ -5,6 +5,7 @@
 import type Phaser from "phaser";
 import { scoreService } from "../services";
 import type { AddScoreResult } from "../services/scoreService";
+import { queueSceneTransition } from "./lifecycle";
 
 export interface RunResult {
   /** Registry/scene id of the game that was played. */
@@ -24,5 +25,5 @@ export function finishGame(scene: Phaser.Scene, run: RunResult): void {
     // A storage or persistence failure must not prevent the settlement screen.
     console.error("[arcade] Failed to save run score", error);
   }
-  scene.scene.start("GameOver", { ...run, ...saved });
+  queueSceneTransition(scene, "GameOver", { ...run, ...saved });
 }

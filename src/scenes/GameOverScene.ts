@@ -4,6 +4,7 @@ import { playSfx } from "../services/audio";
 import { t, tOr } from "../services/i18n";
 import { InputService } from "../services/input";
 import { returnToArcadeMenu } from "./navigation";
+import { queueSceneTransition } from "./lifecycle";
 
 export interface GameOverPayload {
   /** Scene key of the game to replay. */
@@ -132,7 +133,7 @@ export class GameOverScene extends Phaser.Scene {
 
   private replay(): void {
     playSfx(this, "select");
-    this.scene.start(this.payload.sceneKey);
+    queueSceneTransition(this, this.payload.sceneKey);
   }
 
   private backToMenu(): void {

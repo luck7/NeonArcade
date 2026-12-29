@@ -1,4 +1,5 @@
 import type Phaser from "phaser";
+import { queueSceneTransition } from "./lifecycle";
 
 /**
  * Navigate from a Phaser scene to a DOM hash route.
@@ -18,7 +19,7 @@ export function navigateFromScene(
     document.getElementById("app");
 
   if (!inDomApp) {
-    scene.scene.start(fallbackSceneKey);
+    queueSceneTransition(scene, fallbackSceneKey);
     return;
   }
 
