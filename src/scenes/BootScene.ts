@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { loadGameScenes } from "../games/scenes";
 import { t } from "../services/i18n";
 import { SOUNDS } from "../services/sounds";
+import { queueSceneTransition } from "./lifecycle";
 
 /**
  * Loads shared resources (all SFX up front — they are tiny), pulls in the
@@ -35,6 +36,6 @@ export class BootScene extends Phaser.Scene {
 
   async create(): Promise<void> {
     await this.gamesReady;
-    this.scene.start("Menu");
+    queueSceneTransition(this, "Menu");
   }
 }

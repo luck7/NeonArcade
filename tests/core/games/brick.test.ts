@@ -144,6 +144,93 @@ describe("brick core", () => {
     expect(state.ball.vy).toBeGreaterThan(0); // 从上方击中 → 向下弹
   });
 
+  it("50 ms 高速球不会穿透砖块，且相邻砖只结算一次", () => {
+    const base = createBrickState();
+    const first = brickRect(1, 2);
+    const bricks = new Array<boolean>(BRICK_ROWS * BRICK_COLS).fill(false);
+    bricks[1 * BRICK_COLS + 2] = true;
+    bricks[1 * BRICK_COLS + 3] = true;
+    const s: BrickState = {
+      ...base,
+      bricks,
+      ball: { x: first.x - 20, y: first.y + BRICK_H / 2, vx: 3000, vy: 0 },
+    };
+
+    const { state, events } = updateBrick(s, 0, 0.05);
+
+    expect(events).toEqual(["brick"]);
+    expect(state.bricks[1 * BRICK_COLS + 2]).toBe(false);
+    expect(state.bricks[1 * BRICK_COLS + 3]).toBe(true);
+    expect(state.score).toBe(brickPoints(1));
+    expect(state.status).toBe("playing");
+    expect(state.ball.vx).toBeLessThan(0);
+  });
+
+  it("高速斜向轨迹会命中砖块角落", () => {
+    const base = createBrickState();
+    const target = brickRect(2, 4);
+    const bricks = new Array<boolean>(BRICK_ROWS * BRICK_COLS).fill(false);
+    bricks[2 * BRICK_COLS + 4] = true;
+    bricks[7] = true;
+    const s: BrickState = {
+      ...base,
+      bricks,
+      ball: { x: target.x - 20, y: target.y - 20, vx: 3000, vy: 3000 },
+    };
+
+    const { state, events } = updateBrick(s, 0, 0.05);
+
+    expect(events).toContain("brick");
+    expect(state.bricks[2 * BRICK_COLS + 4]).toBe(false);
+    expect(state.score).toBe(brickPoints(2));
+    expect(state.status).toBe("playing");
+  });
+
+  it("移动挡板在 50 ms 内救回高速下落球", () => {
+    const s: BrickState = {
+      ...createBrickState(),
+      paddleX: 190,
+      bricks: new Array<boolean>(BRICK_ROWS * BRICK_COLS).fill(false),
+      ball: { x: 160, y: PADDLE_Y - 20, vx: 0, vy: 800 },
+    };
+
+    const { state, events } = updateBrick(s, -1, 0.05);
+
+    expect(events).toContain("paddle");
+    expect(state.lives).toBe(3);
+    expect(state.ball.vy).toBeLessThan(0);
+  });
+
+  it("挡板角落接触不因终点越过底界而丢命", () => {
+    const s: BrickState = {
+      ...createBrickState(),
+      paddleX: 160,
+      bricks: new Array<boolean>(BRICK_ROWS * BRICK_COLS).fill(false),
+      ball: { x: 160 + PADDLE_W / 2 + 2, y: PADDLE_Y - 2, vx: 0, vy: 500 },
+    };
+
+    const { state, events } = updateBrick(s, 0, 0.05);
+
+    expect(events).toContain("paddle");
+    expect(state.lives).toBe(3);
+    expect(state.ball.vx).toBeGreaterThan(0);
+  });
+
+  it("50 ms 超高速下落不会跳过挡板", () => {
+    const s: BrickState = {
+      ...createBrickState(),
+      paddleX: 160,
+      bricks: new Array<boolean>(BRICK_ROWS * BRICK_COLS).fill(false),
+      ball: { x: 160, y: 100, vx: 0, vy: 3000 },
+    };
+
+    const { state, events } = updateBrick(s, 0, 0.05);
+
+    expect(events).toContain("paddle");
+    expect(state.lives).toBe(3);
+    expect(state.ball.vy).toBeLessThan(0);
+  });
+
   it("得分规则：越靠上的砖越值钱", () => {
     expect(brickPoints(0)).toBeGreaterThan(brickPoints(BRICK_ROWS - 1));
     expect(brickPoints(0)).toBe(20);
@@ -203,6 +290,8 @@ describe("brick core", () => {
   it("dt<=0 或非 playing 状态直接返回原状态", () => {
     const s = createBrickState();
     expect(updateBrick(s, 0, 0).state).toBe(s);
+    expect(updateBrick(s, 0, Number.POSITIVE_INFINITY).state).toBe(s);
+    expect(updateBrick(s, 0, Number.NaN).state).toBe(s);
     const over: BrickState = { ...s, status: "over" };
     expect(updateBrick(over, 0, dt).state).toBe(over);
     const won: BrickState = { ...s, status: "won" };

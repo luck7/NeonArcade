@@ -5,9 +5,9 @@
 
 export type Point = { x: number; y: number };
 export type Direction = "up" | "down" | "left" | "right";
-export type SnakeEvent = "eat" | "die";
+export type SnakeEvent = "eat" | "die" | "win";
 
-export type SnakeStatus = "playing" | "over";
+export type SnakeStatus = "playing" | "over" | "won";
 
 export interface SnakeState {
   readonly cols: number;
@@ -87,7 +87,7 @@ export function createSnakeState(
  * quick turns can't flip the snake into itself) and replaces any queued turn.
  */
 export function queueDirection(state: SnakeState, dir: Direction): SnakeState {
-  if (state.status === "over") return state;
+  if (state.status !== "playing") return state;
   if (dir === state.dir || dir === OPPOSITE[state.dir]) return state;
   return { ...state, queued: dir };
 }
@@ -98,8 +98,11 @@ export interface SnakeStepResult {
 }
 
 /** Advance one tick: apply queued turn, move, eat/collide. */
-export function stepSnake(state: SnakeState): SnakeStepResult {
-  if (state.status === "over") return { state, events: [] };
+export function stepSnake(
+  state: SnakeState,
+  rng: () => number = Math.random,
+): SnakeStepResult {
+  if (state.status !== "playing") return { state, events: [] };
 
   const dir = state.queued ?? state.dir;
   const head = state.snake[0];
@@ -119,11 +122,20 @@ export function stepSnake(state: SnakeState): SnakeStepResult {
   const snake = [next, ...(willGrow ? state.snake : state.snake.slice(0, -1))];
   const score = willGrow ? state.score + 10 : state.score;
   const food = willGrow
-    ? spawnFood(state.cols, state.rows, snake, Math.random)
+    ? spawnFood(state.cols, state.rows, snake, rng)
     : state.food;
+  const won = willGrow && food === null;
 
   return {
-    state: { ...state, dir, queued: null, snake, score, food },
-    events: willGrow ? ["eat"] : [],
+    state: {
+      ...state,
+      dir,
+      queued: null,
+      snake,
+      score,
+      food,
+      status: won ? "won" : "playing",
+    },
+    events: willGrow ? (won ? ["eat", "win"] : ["eat"]) : [],
   };
 }

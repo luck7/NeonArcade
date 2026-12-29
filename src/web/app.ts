@@ -11,6 +11,7 @@ import { scoreService, settingsService } from "../services";
 import { t } from "../services/i18n";
 import type { IconName } from "../games/icons";
 import { ICONS } from "../games/icons";
+import { queueSceneTransition, SCENE_TRANSITION_EVENT } from "../scenes/lifecycle";
 
 type View = "home" | "search" | "game" | "play" | "menu" | "leaderboard" | "settings";
 type Route = { view: View; gameId: string | null; q: string };
@@ -763,16 +764,6 @@ function waitForGameReady(game: Phaser.Game): Promise<boolean> {
   });
 }
 
-function getActiveGameSceneKey(game: Phaser.Game): string | null {
-  for (const scene of game.scene.scenes) {
-    const key = scene.scene.key;
-    if (!key) continue;
-    if (["Menu", "Leaderboard", "Settings", "GameOver", "__web_boot__"].includes(key)) continue;
-    if (game.scene.isActive(key)) return key;
-  }
-  return null;
-}
-
 async function bootAndStart(
   game: Phaser.Game,
   sceneKey: string,
@@ -832,7 +823,7 @@ async function bootAndStart(
           await this.ready;
           if (!isCurrentMount(game, generation)) return;
           if (this.failed) throw this.loadError;
-          this.scene.start(sceneKey);
+          queueSceneTransition(this, sceneKey);
         } catch (error) {
           if (isCurrentMount(game, generation)) showMountError(error);
         }
@@ -843,7 +834,7 @@ async function bootAndStart(
     if (!game.scene.getScene(bootKey)) {
       game.scene.add(bootKey, WebBootScene, true);
     } else {
-      game.scene.start(bootKey);
+      queueSceneTransition(game, bootKey);
     }
   } catch (error) {
     if (isCurrentMount(game, generation)) showMountError(error);
@@ -996,17 +987,23 @@ function wireDetail(route: { view: View; q: string; gameId: string | null }): vo
   });
 }
 
-function setPlayStatus(paused: boolean): void {
+function setPlayStatus(paused: boolean, gameOver = false): void {
   const dot = document.getElementById("play-status-dot");
   const text = document.getElementById("play-status-text");
   const pauseBtn = document.getElementById("btn-pause") as HTMLButtonElement | null;
   const pauseBtnVirtual = document.getElementById("btn-pause-virtual") as HTMLButtonElement | null;
+  const statusColor = gameOver ? "#ff4d4d" : paused ? "#ffb84d" : "#4dff88";
   if (dot) {
-    dot.style.background = paused ? "#ffb84d" : "#4dff88";
-    dot.style.boxShadow = paused ? "0 0 10px #ffb84d" : "0 0 10px #4dff88";
+    dot.style.background = statusColor;
+    dot.style.boxShadow = `0 0 10px ${statusColor}`;
   }
-  if (text) text.textContent = paused ? t("menu.paused") : t("menu.running");
-  if (pauseBtn) pauseBtn.textContent = paused ? t("menu.resume") : t("menu.pause");
+  if (text) {
+    text.textContent = gameOver ? t("gameover.title") : paused ? t("menu.paused") : t("menu.running");
+  }
+  if (pauseBtn) {
+    pauseBtn.textContent = paused ? t("menu.resume") : t("menu.pause");
+    pauseBtn.disabled = gameOver;
+  }
   if (pauseBtnVirtual) {
     const label = paused ? t("menu.resume") : t("menu.pause");
     pauseBtnVirtual.innerHTML = paused
@@ -1015,6 +1012,7 @@ function setPlayStatus(paused: boolean): void {
     pauseBtnVirtual.setAttribute("aria-label", label);
     pauseBtnVirtual.title = label;
     pauseBtnVirtual.classList.toggle("is-paused", paused);
+    pauseBtnVirtual.disabled = gameOver;
   }
 }
 
@@ -1115,6 +1113,47 @@ function wireVirtualControls(): void {
   window.addEventListener("blur", () => { pointerId = null; resetStick(); actionBtn.classList.remove("pressed"); setVirtualAction("confirm", false); clearGlobalVirtualInput(); }, { passive: true });
 }
 
+/**
+ * Start a fresh run without racing Phaser's scene queue. If the target is still
+ * being loaded by the current mount, leave that mount alone and let boot finish.
+ */
+function startOrRestartGame(gameId: string): void {
+  const entry = gameRegistry.get(gameId);
+  if (!entry) return;
+
+  const game = phaserGame;
+  if (isMountErrorVisible() || !game) {
+    destroyPhaser();
+    mountPhaserForGame(gameId);
+    setPlayStatus(false);
+    return;
+  }
+
+  const sceneKey = entry.sceneKey;
+  if (game.scene.getScene(sceneKey)) {
+    if (!queueSceneTransition(game, sceneKey)) {
+      destroyPhaser();
+      mountPhaserForGame(gameId);
+      setPlayStatus(false);
+      return;
+    }
+    currentPlayGameId = gameId;
+    currentSceneKey = sceneKey;
+  } else if (currentPlayGameId !== gameId || currentSceneKey !== sceneKey) {
+    // A different mount may not own this scene yet. Reuse the normal loader
+    // path rather than calling start() for an unregistered key.
+    destroyPhaser();
+    mountPhaserForGame(gameId);
+    setPlayStatus(false);
+    return;
+  }
+
+  // The target may be a queued addition owned by the current boot. Waking the
+  // loop and refreshing the DOM status is safe while that boot completes.
+  game.loop.wake();
+  setPlayStatus(false);
+}
+
 function wirePlay(route: { view: View; q: string; gameId: string | null }): void {
   wireCommon(route);
   document.getElementById("back-home")?.addEventListener("click", () => navigateTo("/"));
@@ -1139,33 +1178,11 @@ function wirePlay(route: { view: View; q: string; gameId: string | null }): void
     setPlayStatus(false);
   });
   document.getElementById("btn-start")?.addEventListener("click", () => {
-    if (!gameId) return;
-    if (isMountErrorVisible()) {
-      destroyPhaser();
-      mountPhaserForGame(gameId);
-      setPlayStatus(false);
-      return;
-    }
-    if (!phaserGame) { mountPhaserForGame(gameId); setPlayStatus(false); return; }
-    const active = getActiveGameSceneKey(phaserGame) ?? gameId;
-    if (phaserGame.scene.getScene(active)) {
-      phaserGame.scene.stop(active);
-      phaserGame.scene.start(active);
-    } else if (phaserGame.scene.getScene(gameId)) {
-      phaserGame.scene.start(gameId);
-    } else {
-      destroyPhaser();
-      mountPhaserForGame(gameId);
-    }
-    phaserGame.loop.wake();
-    setPlayStatus(false);
+    if (gameId) startOrRestartGame(gameId);
   });
 
   document.getElementById("btn-restart")?.addEventListener("click", () => {
-    if (!gameId) return;
-    destroyPhaser();
-    mountPhaserForGame(gameId);
-    setPlayStatus(false);
+    if (gameId) startOrRestartGame(gameId);
   });
 
   const togglePause = () => {
@@ -1184,8 +1201,17 @@ function wirePlay(route: { view: View; q: string; gameId: string | null }): void
 
   wireVirtualControls();
 
-  // initialize status based on actual loop state
-  if (phaserGame) setPlayStatus(!phaserGame.loop.running);
+  // Initialize status from both the loop and the current settlement scene.
+  if (phaserGame) {
+    const gameOverScene = phaserGame.scene.getScene("GameOver");
+    const gameOver = Boolean(
+      gameOverScene &&
+        (gameOverScene.sys.settings.active ||
+          gameOverScene.sys.isPaused() ||
+          gameOverScene.sys.isSleeping()),
+    );
+    setPlayStatus(!phaserGame.loop.running, gameOver);
+  }
 }
 
 function render(options?: { preservePlayGame?: boolean }): void {
@@ -1228,7 +1254,27 @@ function render(options?: { preservePlayGame?: boolean }): void {
   startClock();
 }
 
+function handleSceneTransition(event: Event): void {
+  const detail = (event as CustomEvent<{ game?: Phaser.Game; sceneKey?: string }>).detail;
+  const sceneKey = detail?.sceneKey;
+  if (detail?.game !== phaserGame) return;
+  const route = getRoute();
+  if (!sceneKey || route.view !== "play" || !route.gameId) return;
+
+  if (sceneKey === "GameOver") {
+    setPlayStatus(false, true);
+    return;
+  }
+
+  const entry = gameRegistry.get(route.gameId);
+  if (entry?.sceneKey !== sceneKey) return;
+  currentPlayGameId = route.gameId;
+  currentSceneKey = sceneKey;
+  setPlayStatus(phaserGame ? !phaserGame.loop.running : false);
+}
+
 export function initApp(): void {
   window.addEventListener("hashchange", () => render());
+  window.addEventListener(SCENE_TRANSITION_EVENT, handleSceneTransition);
   render();
 }

@@ -158,14 +158,42 @@ describe("snake core", () => {
     expect(state.snake[0]).toEqual({ x: 4, y: 5 });
   });
 
-  it("棋盘填满后食物为 null", () => {
+  it("棋盘填满后食物为 null、状态为 won 并触发 win", () => {
     // 4×1 网格：初始占 3 格，唯一空格是食物
     const s = createSnakeState(4, 1, scripted(0.5));
     expect(s.food).toEqual({ x: 3, y: 0 });
     const { state, events } = stepSnake(s);
-    expect(events).toEqual(["eat"]);
+    expect(events).toEqual(["eat", "win"]);
     expect(state.snake).toHaveLength(4);
     expect(state.food).toBeNull();
+    expect(state.status).toBe("won");
+
+    const idle = stepSnake(state, () => {
+      throw new Error("won states must not spawn food");
+    });
+    expect(idle.state).toBe(state);
+    expect(idle.events).toEqual([]);
+    expect(queueDirection(state, "down")).toBe(state);
+  });
+
+  it("吃食物时使用注入的 rng 生成下一颗食物", () => {
+    const s: SnakeState = {
+      cols: 3,
+      rows: 2,
+      snake: [{ x: 0, y: 0 }, { x: 0, y: 1 }],
+      dir: "right",
+      queued: null,
+      food: { x: 1, y: 0 },
+      score: 0,
+      status: "playing",
+    };
+
+    const { state, events } = stepSnake(s, scripted(0.5));
+
+    expect(events).toEqual(["eat"]);
+    expect(state.score).toBe(10);
+    expect(state.food).toEqual({ x: 1, y: 1 });
+    expect(state.status).toBe("playing");
   });
 
   it("spawnFood 满棋盘返回 null、按 rng 选取空格", () => {

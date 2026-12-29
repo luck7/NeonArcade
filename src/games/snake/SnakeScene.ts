@@ -35,13 +35,15 @@ export class SnakeScene extends Phaser.Scene {
   private scoreText!: Phaser.GameObjects.Text;
   private tickAcc = 0;
   private finished = false;
+  private readonly rng: () => number;
 
-  constructor() {
+  constructor(rng: () => number = Math.random) {
     super(GAME_ID);
+    this.rng = rng;
   }
 
   create(): void {
-    this.state = createSnakeState(COLS, ROWS);
+    this.state = createSnakeState(COLS, ROWS, this.rng);
     this.segments = [];
     this.tickAcc = 0;
     this.finished = false;
@@ -105,7 +107,7 @@ export class SnakeScene extends Phaser.Scene {
   }
 
   private applyStep(): void {
-    const { state, events } = stepSnake(this.state);
+    const { state, events } = stepSnake(this.state, this.rng);
     const eatenFood = this.state.food;
     this.state = state;
 
@@ -117,6 +119,13 @@ export class SnakeScene extends Phaser.Scene {
         OY + eatenFood.y * CELL + CELL / 2,
         "+10",
       );
+    }
+    if (events.includes("win")) {
+      playSfx(this, "win");
+      // Keep the final board visible while the settlement scene is queued.
+      this.syncVisuals();
+      this.time.delayedCall(700, () => this.finish());
+      return;
     }
     if (events.includes("die")) {
       playSfx(this, "die");
