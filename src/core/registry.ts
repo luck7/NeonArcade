@@ -1,7 +1,8 @@
 /**
  * Declarative registry of arcade games (DESIGN.md §4).
- * The menu scene iterates this registry, so adding a game never
- * requires touching framework code — only a new entry here.
+ * The menu scene iterates this registry. Game-specific registration surfaces
+ * (loader, metadata, icon, translations and controls) are validated by
+ * src/games/catalog.ts before this registry is exposed.
  *
  * Pure TypeScript: no Phaser imports allowed (enforced by ESLint).
  */
@@ -35,6 +36,9 @@ export class GameRegistry {
     }
     if (this.entries.has(entry.id)) {
       throw new Error(`Duplicate game id "${entry.id}"`);
+    }
+    if ([...this.entries.values()].some((existing) => existing.sceneKey === entry.sceneKey)) {
+      throw new Error(`Duplicate game sceneKey "${entry.sceneKey}"`);
     }
     this.entries.set(entry.id, entry);
   }

@@ -30,6 +30,23 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # A Pages deployment is gated by the same quality checks as CI. Any
+      # failing step stops this job before the artifact is uploaded.
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests and coverage gate
+        run: npm run test:coverage
+
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser integration tests
+        run: npm run test:e2e
+
       - name: Build
         run: npm run build
 

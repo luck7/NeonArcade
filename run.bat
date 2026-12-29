@@ -1,6 +1,6 @@
 @echo off
 echo ========================================
-echo   Battle City - Vite Dev Server
+echo   NeonArcade - Vite Dev Server
 echo ========================================
 echo.
 echo Open your browser and go to:

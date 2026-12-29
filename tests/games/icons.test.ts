@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ICONS, ICON_SIZE, type PixelPattern } from "../../src/games/icons";
+import { ICONS, ICON_SIZE, resolveIcon, type PixelPattern } from "../../src/games/icons";
 import { GAME_ENTRIES } from "../../src/games/entries";
 
 describe("menu pixel icons", () => {
@@ -9,6 +9,12 @@ describe("menu pixel icons", () => {
     }
     expect(ICONS).toHaveProperty("trophy");
     expect(ICONS).toHaveProperty("gear");
+  });
+
+  it("未知或缺失图标安全回退到 trophy", () => {
+    expect(resolveIcon("snake")).toBe("snake");
+    expect(resolveIcon("not-a-game-icon")).toBe("trophy");
+    expect(resolveIcon(undefined)).toBe("trophy");
   });
 
   it("所有图标都是 8 行 × 8 列合法字符", () => {

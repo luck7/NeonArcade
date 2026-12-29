@@ -3,6 +3,7 @@ import {
   BASE_HEIGHT,
   BASE_WIDTH,
   computeIntegerScale,
+  computeDisplaySize,
 } from "../../src/core/display";
 
 describe("computeIntegerScale", () => {
@@ -41,5 +42,35 @@ describe("computeIntegerScale", () => {
     expect(computeIntegerScale(640, 360, 160, 120)).toBe(3);
     // 800/160=5, 600/120=5 → 5
     expect(computeIntegerScale(800, 600, 160, 120)).toBe(5);
+  });
+});
+
+describe("computeDisplaySize", () => {
+  it("正常视口保持整数缩放", () => {
+    expect(computeDisplaySize(900, 1080)).toEqual({
+      width: 640,
+      height: 360,
+      scale: 2,
+      integer: true,
+    });
+  });
+
+  it("小屏统一等比适配并保留完整画面", () => {
+    const size = computeDisplaySize(200, 100);
+    expect(size.integer).toBe(false);
+    expect(size.width).toBeCloseTo(177.778, 3);
+    expect(size.height).toBeCloseTo(100, 3);
+    expect(size.width / size.height).toBeCloseTo(16 / 9, 5);
+    expect(size.width).toBeLessThanOrEqual(200);
+    expect(size.height).toBeLessThanOrEqual(100);
+  });
+
+  it("非法尺寸回退到安全的原尺寸", () => {
+    expect(computeDisplaySize(0, 100)).toEqual({
+      width: 320,
+      height: 180,
+      scale: 1,
+      integer: true,
+    });
   });
 });

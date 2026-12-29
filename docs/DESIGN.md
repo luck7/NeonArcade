@@ -15,7 +15,7 @@
 |---|---|
 | 秒开 | 纯前端、无需后端，构建后可静态托管（GitHub Pages / CDN） |
 | 可扩展 | 新增一个小游戏不应需要改动框架核心代码 |
-| 像素风保真 | 整数倍缩放、最近邻采样，杜绝模糊与亚像素抖动 |
+| 像素风保真 | 普通视口整数倍缩放、最近邻采样；小屏统一等比 letterbox，避免裁剪与扭曲 |
 | 可维护 | 核心游戏逻辑与渲染解耦，逻辑可被单元测试覆盖 |
 | 跨端 | 现代桌面与移动浏览器均可游玩（键盘 + 触屏） |
 
@@ -116,7 +116,7 @@ NeonArcade
 │   ├── audio/              # ogg + mp3 双格式
 │   └── tilemaps/
 ├── src/
-│   ├── main.ts             # 入口：new Phaser.Game(config)
+│   ├── main.ts             # DOM 入口；Phaser 按播放/系统路由懒加载
 │   ├── config.ts           # Phaser.GameConfig（pixelArt、缩放模式等）
 │   ├── core/               # ★ 纯逻辑，不依赖 Phaser，单测主战场
 │   │   ├── registry.ts     # 小游戏注册表
@@ -134,7 +134,7 @@ NeonArcade
 
 ## 7. 关键横切关注点
 
-- **像素渲染**：`pixelArt: true`、整数倍 zoom、禁用平滑；画布 CSS `image-rendering: pixelated`；设计基准分辨率固定（如 320×180），其余空间用黑边/背景填充。
+- **像素渲染**：`pixelArt: true`、普通视口整数倍 zoom、禁用平滑；画布 CSS `image-rendering: pixelated`；设计基准分辨率固定（如 320×180），其余空间用黑边/背景填充。小于原生尺寸的小屏使用统一等比 fit + letterbox，避免独立 `max-width/max-height` 造成裁剪或扭曲。
 - **输入抽象**：`InputService` 把键盘、触屏虚拟按键、手柄映射为统一动作意图，小游戏只消费意图，不直接监听 `keydown`。
 - **存档**：`ScoreService` 以版本化 schema 写入 `localStorage`（含 `version` 字段），读取时做校验与迁移，损坏数据降级为空榜而非崩溃。
 - **音频**：设置项（主音量/音效音量/静音）持久化于 `SettingsService`，`BootScene` 统一初始化音频上下文以规避浏览器自动播放策略。
@@ -146,7 +146,7 @@ NeonArcade
 |---|---|---|
 | 性能 | 桌面 60 FPS、中端手机 ≥ 30 FPS | 预算意识：单场景精灵数量、纹理图集合批、避免每帧分配对象；M5 已做首轮无头基准（≈60 FPS），M6 发布前真机复测 |
 | 包体 | 首屏 JS ≤ 500KB（gzip 后） | Phaser 占大头；已按游戏动态拆包（M5），实测首屏 428.57 kB gzip |
-| 兼容性 | 最近两个版本的 Chrome/Firefox/Safari/Edge | CI 中用 Playwright 冒烟（后续里程碑）；WebGL 不可用时给出明确提示 |
+| 兼容性 | 最近两个版本的 Chrome/Firefox/Safari/Edge | CI 与 Pages 部署前运行 Playwright Chromium 冒烟；WebGL 不可用时给出明确提示 |
 | Phaser 升级 | 4.x API 迭代 | 锁定 minor 版本、升级走独立 PR、靠核心层测试兜底 |
 | 存档安全 | localStorage 可被清空/篡改 | 只作本地体验数据，不做安全假设；schema 版本化 |
 
@@ -154,9 +154,13 @@ NeonArcade
 
 1. `src/core/games/<id>/` 编写纯逻辑（含单元测试，放入 `tests/`）；
 2. `src/games/<id>/` 实现 Phaser 场景（消费 InputService、渲染核心状态、播放表现事件）；
-3. 在 `core/registry.ts` 注册元数据（标题、缩略图、场景工厂）；
-4. 该小游戏的精灵/音频放入 `assets/` 对应子目录；
-5. `MenuScene` 与排行榜自动包含新游戏，无需改动。
+3. 在 `src/games/entries.ts` 的 `GAME_ENTRIES` 添加 `{ id, title, sceneKey }`，并确保 ID/sceneKey 唯一；
+4. 在 `src/games/loaderManifest.ts` 添加对应的动态 `import()` scene loader（游戏 chunk 会因此独立输出）；
+5. 在 `src/games/meta.ts` 完整填写 DOM metadata：双语 tagline/description、颜色、`icon`、`controls` 与 popularity；
+6. 在 `src/games/icons.ts` 添加 8×8 图标，并在 `src/core/i18n.ts` 的 `zh-CN`、`en` 中添加 `game.<id>` 和 `game.<id>.desc`；
+7. 将精灵/音频放入 `assets/` 对应子目录，并补充核心、注册校验及浏览器流程测试。
+
+`src/games/catalog.ts` 会在应用启动时校验上述所有 registration surface；`MenuScene`、DOM 游戏卡片和排行榜随后从统一 registry/metadata 读取，不需要逐页手动添加游戏。缺少 loader、元数据、图标、翻译或控制说明会在启动时给出明确错误，而不是制造无法创建的菜单项。
 
 ## 10. 许可证
 

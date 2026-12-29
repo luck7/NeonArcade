@@ -6,7 +6,7 @@
  * This is a Phaser-dependent platform adapter — excluded from coverage;
  * its consumers are scenes (covered by manual QA, see DEVELOPMENT.md §4).
  */
-import Phaser from "phaser";
+import type Phaser from "phaser";
 
 export type Action = "up" | "down" | "left" | "right" | "fire" | "confirm" | "back";
 
@@ -41,14 +41,17 @@ export function clearGlobalVirtualInput(): void {
   w.__neonVirtualInput = {};
 }
 
+// KeyboardEvent.code values are stable browser constants. Keeping them here
+// avoids a runtime Phaser import in the DOM shell; scenes still use Phaser's
+// Key objects through the types above.
 const KEY_MAP: Record<Action, readonly number[]> = {
-  up: [Phaser.Input.Keyboard.KeyCodes.UP, Phaser.Input.Keyboard.KeyCodes.W],
-  down: [Phaser.Input.Keyboard.KeyCodes.DOWN, Phaser.Input.Keyboard.KeyCodes.S],
-  left: [Phaser.Input.Keyboard.KeyCodes.LEFT, Phaser.Input.Keyboard.KeyCodes.A],
-  right: [Phaser.Input.Keyboard.KeyCodes.RIGHT, Phaser.Input.Keyboard.KeyCodes.D],
-  fire: [Phaser.Input.Keyboard.KeyCodes.SPACE],
-  confirm: [Phaser.Input.Keyboard.KeyCodes.ENTER, Phaser.Input.Keyboard.KeyCodes.SPACE],
-  back: [Phaser.Input.Keyboard.KeyCodes.ESC],
+  up: [38, 87],
+  down: [40, 83],
+  left: [37, 65],
+  right: [39, 68],
+  fire: [32],
+  confirm: [13, 32],
+  back: [27],
 };
 
 type PressHandler = () => void;
@@ -69,7 +72,7 @@ export class InputService {
         keyboard ? KEY_MAP[action].map((code) => keyboard.addKey(code)) : [],
       );
     }
-    scene.events.on(Phaser.Scenes.Events.UPDATE, this.tick, this);
+    scene.events.on("update", this.tick, this);
   }
 
   /** Is the action currently held (keyboard OR virtual button)? */
@@ -118,7 +121,7 @@ export class InputService {
   }
 
   destroy(): void {
-    this.scene.events.off(Phaser.Scenes.Events.UPDATE, this.tick, this);
+    this.scene.events.off("update", this.tick, this);
     const keyboard = this.scene.input.keyboard;
     if (keyboard) {
       for (const keys of this.keysByAction.values()) {

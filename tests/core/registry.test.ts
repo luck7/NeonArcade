@@ -63,4 +63,12 @@ describe("GameRegistry", () => {
     registry.register({ id: "space-invaders-2", title: "太空侵略者2", sceneKey: "siv2" });
     expect(registry.get("space-invaders-2")).toBeDefined();
   });
+
+  it("拒绝重复 sceneKey", () => {
+    registry.register(snake);
+    expect(() => registry.register({ id: "other", title: "其他", sceneKey: "snake" })).toThrow(
+      /Duplicate game sceneKey "snake"/,
+    );
+    expect(registry.size).toBe(1);
+  });
 });

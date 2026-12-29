@@ -47,6 +47,38 @@ describe("GAME_SCENE_LOADERS", () => {
     expect(proto).toBeDefined();
   });
 
+  it("system routes do not preload game chunks", async () => {
+    const added: string[] = [];
+    const game = {
+      scene: {
+        getScene: () => null,
+        add: (key: string) => {
+          added.push(key);
+          return null;
+        },
+      },
+    } as unknown as Parameters<typeof loadGameScenes>[0];
+
+    await loadGameScenes(game, undefined, false);
+    expect(added).toEqual([]);
+  });
+
+  it("web play route loads only the requested game chunk", async () => {
+    const added: string[] = [];
+    const game = {
+      scene: {
+        getScene: () => null,
+        add: (key: string) => {
+          added.push(key);
+          return null;
+        },
+      },
+    } as unknown as Parameters<typeof loadGameScenes>[0];
+
+    await loadGameScenes(game, "snake", false);
+    expect(added).toEqual(["snake"]);
+  });
+
   it("queued scene additions count as loaded instead of failing the required check", async () => {
     const added: string[] = [];
     const game = {

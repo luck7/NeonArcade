@@ -62,3 +62,8 @@ export const ICONS = {
 } as const satisfies Record<string, PixelPattern>;
 
 export type IconName = keyof typeof ICONS;
+
+/** Resolve untrusted/legacy registry values without breaking menu creation. */
+export function resolveIcon(name: string | undefined): IconName {
+  return name && Object.hasOwn(ICONS, name) ? (name as IconName) : "trophy";
+}

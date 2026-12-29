@@ -1,36 +1,38 @@
 /**
  * Lazy game-scene loading (DESIGN.md §8 分包): one dynamic `import()` per
- * game, so the bundler emits a separate chunk per game and the first screen
- * only ships the shell (Phaser + menu). BootScene awaits `loadGameScenes`
+ * game, so the bundler emits a separate chunk per game and the home screen
+ * does not need Phaser or any game scene. BootScene awaits `loadGameScenes`
  * before handing over to the menu, so every registered game is guaranteed to
  * be addable when the player picks it.
  */
 import type Phaser from "phaser";
 import { GAME_ENTRIES } from "./entries";
+import { GAME_SCENE_LOADERS } from "./loaderManifest";
 
-/** sceneKey → dynamic import of its scene class (keys mirror GAME_ENTRIES). */
-export const GAME_SCENE_LOADERS: Readonly<
-  Record<string, () => Promise<Phaser.Types.Scenes.SceneType>>
-> = {
-  snake: async () => (await import("./snake/SnakeScene")).SnakeScene,
-  brick: async () => (await import("./brick/BrickScene")).BrickScene,
-  dodge: async () => (await import("./dodge/DodgeScene")).DodgeScene,
-};
+export { GAME_SCENE_LOADERS } from "./loaderManifest";
 
 /**
- * Import every registered game's scene module and register it on the game
- * (dormant, `autoStart = false`). Individual failures are logged and skipped
- * — the rest of the arcade stays playable.
+ * Import and register game scene modules (dormant, `autoStart = false`).
+ * By default all games are loaded for the legacy BootScene flow. The web
+ * bootstrap passes `loadAll = false` so a play route loads only its own chunk
+ * and system routes do not download game code at all. Individual failures are
+ * logged and skipped — the rest of the arcade stays playable.
  */
 export async function loadGameScenes(
   game: Phaser.Game,
   requiredSceneKey?: string,
+  loadAll = requiredSceneKey === undefined,
 ): Promise<void> {
   // SceneManager may queue additions while a scene is being processed. Track
   // successful requests ourselves instead of treating a queued add as a failure.
   const loadedSceneKeys = new Set<string>();
+  const entries = loadAll
+    ? GAME_ENTRIES
+    : requiredSceneKey
+      ? GAME_ENTRIES.filter((entry) => entry.sceneKey === requiredSceneKey)
+      : [];
   await Promise.all(
-    GAME_ENTRIES.map(async (entry) => {
+    entries.map(async (entry) => {
       const load = GAME_SCENE_LOADERS[entry.sceneKey];
       if (!load) {
         console.error(`[games] no scene loader for "${entry.sceneKey}"`);
