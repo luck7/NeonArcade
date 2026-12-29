@@ -18,7 +18,7 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     coverage: {
       provider: "v8",
-      include: ["src/core/**", "src/services/**"],
+      include: ["src/core/**", "src/services/**", "src/web/virtualControls.ts"],
       exclude: [
         // Platform/asset adapters (Phaser/DOM/asset URLs) — not unit-testable
         // in node; their math/logic lives in src/core (covered above).
@@ -33,6 +33,13 @@ export default defineConfig({
         functions: 80,
         branches: 80,
         statements: 80,
+        "src/web/virtualControls.ts": {
+          lines: 80,
+          functions: 80,
+          branches: 80,
+          statements: 80,
+          perFile: true,
+        },
       },
     },
   },

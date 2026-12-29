@@ -1114,8 +1114,10 @@ body::after {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   display: block;
-  max-width: 100%;
-  max-height: 100%;
+  flex: 0 0 auto;
+  /* setupIntegerScaling owns a uniform fit; never crop or distort independently. */
+  max-width: none;
+  max-height: none;
 }
 .game-error {
   display: flex;

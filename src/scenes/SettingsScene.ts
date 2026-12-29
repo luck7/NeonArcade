@@ -3,7 +3,7 @@ import { BASE_WIDTH } from "../core/display";
 import { stepVolume, type Settings } from "../core/settings";
 import { playSfx } from "../services/audio";
 import { settingsService } from "../services";
-import { t } from "../services/i18n";
+import { syncDocumentLanguage, t } from "../services/i18n";
 import { InputService } from "../services/input";
 import { returnToArcadeMenu } from "./navigation";
 
@@ -140,6 +140,7 @@ export class SettingsScene extends Phaser.Scene {
   }
 
   private refresh(): void {
+    syncDocumentLanguage();
     const settings = settingsService.get();
     ROWS.forEach((row, i) => {
       const active = i === this.selected;

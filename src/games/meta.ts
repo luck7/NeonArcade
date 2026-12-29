@@ -1,13 +1,21 @@
+import type { Language } from "../core/settings";
 import type { IconName } from "./icons";
+
+export interface GameControl {
+  keys: readonly string[];
+  action: Record<Language, string>;
+}
 
 export interface GameMeta {
   id: string;
-  tagline: { "zh-CN": string; en: string };
-  description: { "zh-CN": string; en: string };
+  tagline: Record<Language, string>;
+  description: Record<Language, string>;
   /** accent colors for neon card */
   color: string;
   color2: string;
   icon: IconName;
+  /** Keyboard/touch control metadata used by both DOM and scene menus. */
+  controls: readonly GameControl[];
   /** simulated "players online" / popularity for featured pick */
   popularity: number;
 }
@@ -23,6 +31,12 @@ export const GAME_META: Record<string, GameMeta> = {
     color: "#6bcb77",
     color2: "#00ff88",
     icon: "snake",
+    controls: [
+      { keys: ["↑", "↓", "←", "→"], action: { "zh-CN": "移动方向", en: "Move" } },
+      { keys: ["W", "A", "S", "D"], action: { "zh-CN": "移动方向（备选）", en: "Move (alt)" } },
+      { keys: ["Enter"], action: { "zh-CN": "确认 / 开始", en: "Confirm / Start" } },
+      { keys: ["Esc"], action: { "zh-CN": "返回", en: "Back" } },
+    ],
     popularity: 1280,
   },
   brick: {
@@ -35,6 +49,12 @@ export const GAME_META: Record<string, GameMeta> = {
     color: "#ff9f43",
     color2: "#ffd93d",
     icon: "brick",
+    controls: [
+      { keys: ["←", "→"], action: { "zh-CN": "移动挡板", en: "Move paddle" } },
+      { keys: ["A", "D"], action: { "zh-CN": "移动挡板（备选）", en: "Move paddle (alt)" } },
+      { keys: ["Enter"], action: { "zh-CN": "确认 / 开始", en: "Confirm / Start" } },
+      { keys: ["Esc"], action: { "zh-CN": "返回", en: "Back" } },
+    ],
     popularity: 980,
   },
   dodge: {
@@ -47,6 +67,12 @@ export const GAME_META: Record<string, GameMeta> = {
     color: "#1dd1a1",
     color2: "#00e5ff",
     icon: "dodge",
+    controls: [
+      { keys: ["←", "→"], action: { "zh-CN": "左右移动", en: "Move left/right" } },
+      { keys: ["A", "D"], action: { "zh-CN": "左右移动（备选）", en: "Move (alt)" } },
+      { keys: ["Enter"], action: { "zh-CN": "确认 / 开始", en: "Confirm / Start" } },
+      { keys: ["Esc"], action: { "zh-CN": "返回", en: "Back" } },
+    ],
     popularity: 1560,
   },
 };

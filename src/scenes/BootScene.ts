@@ -1,18 +1,15 @@
 import Phaser from "phaser";
-import { loadGameScenes } from "../games/scenes";
 import { t } from "../services/i18n";
-import { SOUNDS } from "../services/sounds";
 import { queueSceneTransition } from "./lifecycle";
 
 /**
- * Loads shared resources (all SFX up front — they are tiny), pulls in the
- * per-game scene chunks (dynamic import → one chunk per game, DESIGN.md §8),
- * and hands over to the menu.
+ * Legacy standalone bootstrap scene. The DOM web shell uses its own lazy
+ * WebBootScene, but this scene remains useful for non-DOM hosts.
+ *
+ * Resource modules are imported here rather than statically so they cannot
+ * force sounds/game loaders into the initial DOM bundle.
  */
 export class BootScene extends Phaser.Scene {
-  /** Game scene chunks kicked off in preload(), awaited before Menu starts. */
-  private gamesReady: Promise<void> = Promise.resolve();
-
   constructor() {
     super("Boot");
   }
@@ -25,17 +22,50 @@ export class BootScene extends Phaser.Scene {
         color: "#8888aa",
       })
       .setOrigin(0.5);
-
-    for (const [key, url] of Object.entries(SOUNDS)) {
-      this.load.audio(key, url);
-    }
-
-    // Start pulling game chunks while assets load — they are independent.
-    this.gamesReady = loadGameScenes(this.game);
   }
 
   async create(): Promise<void> {
-    await this.gamesReady;
-    queueSceneTransition(this, "Menu");
+    try {
+      const [{ loadGameScenes }, { SOUNDS }] = await Promise.all([
+        import("../games/scenes"),
+        import("../services/sounds"),
+      ]);
+      await Promise.all([this.loadSounds(SOUNDS), loadGameScenes(this.game)]);
+      queueSceneTransition(this, "Menu");
+    } catch (error) {
+      // Keep the arcade usable even when an optional resource chunk fails.
+      console.error("[games] boot resource loading failed", error);
+      queueSceneTransition(this, "Menu");
+    }
+  }
+
+  /** Load asynchronously imported sound URLs and explicitly start the loader. */
+  private loadSounds(sounds: Readonly<Record<string, string>>): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const cleanup = (): void => {
+        this.load.off(Phaser.Loader.Events.COMPLETE, onComplete);
+        this.load.off(Phaser.Loader.Events.FILE_LOAD_ERROR, onError);
+      };
+      const finish = (error?: unknown): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (error) reject(error);
+        else resolve();
+      };
+      const onComplete = (): void => finish();
+      const onError = (): void => finish(new Error("Unable to load boot sounds"));
+
+      this.load.once(Phaser.Loader.Events.COMPLETE, onComplete);
+      this.load.once(Phaser.Loader.Events.FILE_LOAD_ERROR, onError);
+      for (const [key, url] of Object.entries(sounds)) this.load.audio(key, url);
+      if (this.load.list.size === 0) {
+        finish();
+        return;
+      }
+      // create() runs outside preload(), so Phaser does not auto-start it.
+      this.load.start();
+    });
   }
 }

@@ -1,10 +1,11 @@
 import Phaser from "phaser";
 import { BASE_HEIGHT, BASE_WIDTH } from "../core/display";
 import { gameRegistry } from "../games/index";
-import { ICONS, type IconName } from "../games/icons";
+import { ICONS, resolveIcon, type IconName } from "../games/icons";
+import { getGameMeta } from "../games/meta";
 import { playSfx } from "../services/audio";
 import { scoreService } from "../services";
-import { t } from "../services/i18n";
+import { t, tOr } from "../services/i18n";
 import { InputService } from "../services/input";
 import { createPixelIcon } from "../ui/pixelIcon";
 import { navigateFromScene } from "./navigation";
@@ -123,11 +124,12 @@ export class MenuScene extends Phaser.Scene {
 
   private buildEntries(): MenuEntry[] {
     const games: MenuEntry[] = gameRegistry.list().map((entry) => ({
-      label: t(`game.${entry.id}`),
+      label: tOr(`game.${entry.id}`, entry.title),
       sceneKey: entry.sceneKey,
       kind: "game",
       gameId: entry.id,
-      icon: entry.id as IconName,
+      // A registry entry without metadata must not make the whole menu fail.
+      icon: resolveIcon(getGameMeta(entry.id)?.icon),
     }));
     const system: MenuEntry[] = [
       { label: t("menu.leaderboard"), sceneKey: "Leaderboard", kind: "system", icon: "trophy" },

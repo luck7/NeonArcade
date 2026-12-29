@@ -15,3 +15,8 @@ export function t(key: string, params?: TranslationParams): string {
 export function tOr(key: string, fallback: string, params?: TranslationParams): string {
   return translateOr(settingsService.get().language, key, fallback, params);
 }
+
+/** Keep the document language in sync with the persisted UI language. */
+export function syncDocumentLanguage(language = settingsService.get().language): void {
+  if (typeof document !== "undefined") document.documentElement.lang = language;
+}

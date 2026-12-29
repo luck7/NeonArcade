@@ -1,16 +1,14 @@
 /**
  * Home page / UI layer (DOM) — neon arcade landing + game detail/play/search views.
  */
-import Phaser from "phaser";
-import { gameConfig } from "../config";
-import { setupIntegerScaling } from "../services/display";
-import { setGlobalVirtualAction, clearGlobalVirtualInput } from "../services/input";
+import type Phaser from "phaser";
+import { clearGlobalVirtualInput } from "../services/input";
+import { wireVirtualControls as bindVirtualControls } from "./virtualControls";
 import { gameRegistry } from "../games/index";
 import { getGameMeta, getFeaturedGameId, type GameMeta } from "../games/meta";
 import { scoreService, settingsService } from "../services";
-import { t } from "../services/i18n";
-import type { IconName } from "../games/icons";
-import { ICONS } from "../games/icons";
+import { t, tOr, syncDocumentLanguage } from "../services/i18n";
+import { ICONS, resolveIcon } from "../games/icons";
 import { queueSceneTransition, SCENE_TRANSITION_EVENT } from "../scenes/lifecycle";
 
 type View = "home" | "search" | "game" | "play" | "menu" | "leaderboard" | "settings";
@@ -25,6 +23,8 @@ let clockTimer: number | null = null;
 let mountGeneration = 0;
 let mountFrame: number | null = null;
 let mountFailed = false;
+let virtualControlsCleanup: (() => void) | null = null;
+let cleanupDisplayScaling: (() => void) | null = null;
 const mountWaiters = new Set<() => void>();
 
 function esc(s: string): string {
@@ -35,8 +35,8 @@ function lang() {
   return settingsService.get().language;
 }
 
-function iconDataUri(name: IconName, color: string, color2: string): string {
-  const pattern = ICONS[name];
+function iconDataUri(name: string, color: string, color2: string): string {
+  const pattern = ICONS[resolveIcon(name)];
   const size = 8;
   const scale = 8;
   const px = size * scale;
@@ -258,14 +258,14 @@ function renderFeatured(): string {
   </section>`;
 }
 
-function renderGameCard(entry: { id: string }, meta: GameMeta | undefined, bestScore: number | null): string {
-  const name = t(`game.${entry.id}`);
+function renderGameCard(entry: { id: string; title: string }, meta: GameMeta | undefined, bestScore: number | null): string {
+  const name = tOr(`game.${entry.id}`, entry.title);
   const l = lang();
   const desc = meta ? meta.description[l] : "";
   const shortDesc = meta ? meta.tagline[l] : "";
   const color = meta?.color ?? "#8a5cff";
   const color2 = meta?.color2 ?? "#00f0ff";
-  const icon = (meta?.icon ?? entry.id) as IconName;
+  const icon = meta?.icon ?? entry.id;
   const bestLabel = bestScore !== null ? `${t("menu.best", { n: bestScore })}` : t("menu.noRecord");
   const isHot = entry.id === getFeaturedGameId();
 
@@ -355,29 +355,10 @@ function renderSearch(route: { view: View; q: string; gameId: string | null }): 
 }
 
 function getControlsForGame(gameId: string, l: "zh-CN" | "en"): { keys: string[]; action: string }[] {
-  const isZh = l === "zh-CN";
-  if (gameId === "snake") {
-    return [
-      { keys: ["↑", "↓", "←", "→"], action: isZh ? "移动方向" : "Move" },
-      { keys: ["W", "A", "S", "D"], action: isZh ? "移动方向（备选）" : "Move (alt)" },
-      { keys: ["Enter"], action: isZh ? "确认 / 开始" : "Confirm / Start" },
-      { keys: ["Esc"], action: isZh ? "返回" : "Back" },
-    ];
-  }
-  if (gameId === "brick") {
-    return [
-      { keys: ["←", "→"], action: isZh ? "移动挡板" : "Move paddle" },
-      { keys: ["A", "D"], action: isZh ? "移动挡板（备选）" : "Move paddle (alt)" },
-      { keys: ["Enter"], action: isZh ? "确认 / 开始" : "Confirm / Start" },
-      { keys: ["Esc"], action: isZh ? "返回" : "Back" },
-    ];
-  }
-  return [
-    { keys: ["←", "→"], action: isZh ? "左右移动" : "Move left/right" },
-    { keys: ["A", "D"], action: isZh ? "左右移动（备选）" : "Move (alt)" },
-    { keys: ["Enter"], action: isZh ? "确认 / 开始" : "Confirm / Start" },
-    { keys: ["Esc"], action: isZh ? "返回" : "Back" },
-  ];
+  return (getGameMeta(gameId)?.controls ?? []).map((control) => ({
+    keys: [...control.keys],
+    action: control.action[l],
+  }));
 }
 
 function renderGameDetail(gameId: string, route: { view: View; q: string; gameId: string | null }): string {
@@ -391,7 +372,7 @@ function renderGameDetail(gameId: string, route: { view: View; q: string; gameId
         <div class="empty-state">Game not found. <button class="back-link" id="back-home">Back</button></div>
       </main>`;
   }
-  const name = t(`game.${gameId}`);
+  const name = tOr(`game.${gameId}`, entry.title);
   const desc = meta?.description[l] ?? "";
   const tagline = meta?.tagline[l] ?? "";
   const best = scoreService.getScores(gameId)[0];
@@ -424,7 +405,7 @@ function renderGameDetail(gameId: string, route: { view: View; q: string; gameId
               <div class="preview-corner bl"></div>
               <div class="preview-corner br"></div>
               <div class="preview-content">
-                <img class="preview-icon" src="${iconDataUri((meta?.icon ?? gameId) as IconName, color, meta?.color2 ?? "#fff")}" alt="${esc(name)} icon" style="color:${color}" />
+                <img class="preview-icon" src="${iconDataUri(meta?.icon ?? gameId, color, meta?.color2 ?? "#fff")}" alt="${esc(name)} icon" style="color:${color}" />
                 <p class="preview-title" style="color:${color}; text-shadow: 0 0 16px ${color}, 0 0 36px ${color};">${esc(name)}</p>
                 <p class="preview-sub">${esc(tagline)}</p>
               </div>
@@ -480,7 +461,7 @@ function renderPlay(gameId: string, route: { view: View; q: string; gameId: stri
         <div class="empty-state">Game not found. <button class="back-link" id="back-home">Back</button></div>
       </main>`;
   }
-  const name = t(`game.${gameId}`);
+  const name = tOr(`game.${gameId}`, entry.title);
   const color = meta?.color ?? "#8a5cff";
   const controls = getControlsForGame(gameId, l);
 
@@ -529,7 +510,7 @@ function renderPlay(gameId: string, route: { view: View; q: string; gameId: stri
             <div class="game-stage">
               <div class="stage-top">
                 <div class="stage-title"><span class="stage-dot" id="play-status-dot"></span><span>${esc(name)}</span></div>
-                <div class="stage-hint" id="play-status-text">${esc(t("menu.running"))}</div>
+                <div class="stage-hint" id="play-status-text" role="status" aria-live="polite">${esc(t("menu.running"))}</div>
               </div>
               <div id="game-container"></div>
               ${renderGameError()}
@@ -662,7 +643,16 @@ function cancelPendingMountWaits(): void {
   for (const cancel of waiters) cancel();
 }
 
+function cleanupVirtualControls(): void {
+  const cleanup = virtualControlsCleanup;
+  virtualControlsCleanup = null;
+  cleanup?.();
+}
+
 function destroyPhaser(): void {
+  cleanupVirtualControls();
+  cleanupDisplayScaling?.();
+  cleanupDisplayScaling = null;
   mountGeneration += 1;
   mountFailed = false;
   cancelPendingMountWaits();
@@ -686,14 +676,18 @@ function destroyPhaser(): void {
   clearGlobalVirtualInput();
 }
 
-function schedulePhaserMount(mount: () => void): void {
+function schedulePhaserMount(mount: () => void | Promise<void>): void {
   cancelScheduledMount();
   const generation = mountGeneration;
   mountFrame = requestAnimationFrame(() => {
     mountFrame = null;
     if (generation !== mountGeneration) return;
     try {
-      mount();
+      // Mount functions own their errors; this also covers a rejected async
+      // import without creating an unhandled rejection during navigation.
+      void Promise.resolve(mount()).catch((error: unknown) => {
+        if (generation === mountGeneration) showMountError(error);
+      });
     } catch (error) {
       if (generation === mountGeneration) showMountError(error);
     }
@@ -734,8 +728,8 @@ function waitForGameReady(game: Phaser.Game): Promise<boolean> {
       if (timer !== null) clearTimeout(timer);
       timer = null;
       mountWaiters.delete(cancel);
-      game.events.off(Phaser.Core.Events.READY, onReady);
-      game.events.off(Phaser.Core.Events.DESTROY, onDestroy);
+      game.events.off("ready", onReady);
+      game.events.off("destroy", onDestroy);
     }
     function finish(ready: boolean): void {
       cleanup();
@@ -755,8 +749,8 @@ function waitForGameReady(game: Phaser.Game): Promise<boolean> {
     // an async mount pending forever when that happens.
     timer = setTimeout(() => finish(false), 10_000);
     try {
-      game.events.once(Phaser.Core.Events.READY, onReady);
-      game.events.once(Phaser.Core.Events.DESTROY, onDestroy);
+      game.events.once("ready", onReady);
+      game.events.once("destroy", onDestroy);
     } catch (error) {
       cleanup();
       throw error;
@@ -766,6 +760,7 @@ function waitForGameReady(game: Phaser.Game): Promise<boolean> {
 
 async function bootAndStart(
   game: Phaser.Game,
+  phaser: typeof Phaser,
   sceneKey: string,
   generation: number,
   requireGameScene: boolean,
@@ -801,7 +796,7 @@ async function bootAndStart(
     if (!game.scene.getScene("GameOver")) game.scene.add("GameOver", GameOverScene, false);
 
     const bootKey = "__web_boot__";
-    class WebBootScene extends Phaser.Scene {
+    class WebBootScene extends phaser.Scene {
       private ready: Promise<void> = Promise.resolve();
       private loadError: unknown = null;
       private failed = false;
@@ -812,7 +807,7 @@ async function bootAndStart(
         for (const [key, url] of Object.entries(SOUNDS)) {
           this.load.audio(key, url);
         }
-        this.ready = loadGameScenes(game, requireGameScene ? sceneKey : undefined).catch((error: unknown) => {
+        this.ready = loadGameScenes(game, requireGameScene ? sceneKey : undefined, false).catch((error: unknown) => {
           this.loadError = error;
           this.failed = true;
         });
@@ -841,13 +836,13 @@ async function bootAndStart(
   }
 }
 
-function mountPhaserForGame(gameId: string): void {
+async function mountPhaserForGame(gameId: string): Promise<void> {
   const entry = gameRegistry.get(gameId);
   if (!entry) return;
-  mountPhaserScene(entry.sceneKey, gameId);
+  await mountPhaserScene(entry.sceneKey, gameId);
 }
 
-function mountPhaserScene(sceneKey: string, gameId: string | null): void {
+async function mountPhaserScene(sceneKey: string, gameId: string | null): Promise<void> {
   // Reuse the existing game instance when switching language on the same page.
   if (
     phaserGame &&
@@ -864,24 +859,40 @@ function mountPhaserScene(sceneKey: string, gameId: string | null): void {
     return;
   }
 
-  destroyPhaser();
+  // render() and the explicit retry/start paths already destroy the previous
+  // game. Calling destroyPhaser() unconditionally here would also abort the
+  // virtual-control listeners that wirePlay() just installed for this render.
+  if (phaserGame) destroyPhaser();
   clearMountError();
-
-  const config: Phaser.Types.Core.GameConfig = {
-    ...gameConfig,
-    parent: "game-container",
-    scene: undefined,
-  };
+  const generation = mountGeneration;
 
   try {
+    // Phaser and every scene/config adapter stay out of the home-page graph.
+    // A stale import must not mount a canvas after the user changed routes.
+    const [
+      { default: Phaser },
+      { createGameConfig },
+      { setupIntegerScaling },
+    ] = await Promise.all([
+      import("phaser"),
+      import("../config"),
+      import("../services/display"),
+    ]);
+    if (generation !== mountGeneration) return;
+
+    const config: Phaser.Types.Core.GameConfig = {
+      ...createGameConfig(Phaser),
+      parent: "game-container",
+      scene: [],
+    };
     const game = new Phaser.Game(config);
     phaserGame = game;
     currentPlayGameId = gameId;
     currentSceneKey = sceneKey;
-    const generation = mountGeneration;
-    setupIntegerScaling(game);
-    void bootAndStart(game, sceneKey, generation, gameId !== null);
+    cleanupDisplayScaling = setupIntegerScaling(game);
+    void bootAndStart(game, Phaser, sceneKey, generation, gameId !== null);
   } catch (error) {
+    if (generation !== mountGeneration) return;
     destroyPhaser();
     showMountError(error);
   }
@@ -1016,101 +1027,12 @@ function setPlayStatus(paused: boolean, gameOver = false): void {
   }
 }
 
-type VirtualAction = "up" | "down" | "left" | "right" | "confirm";
-
-function dispatchKey(code: string, key: string, type: "keydown" | "keyup"): void {
-  window.dispatchEvent(new KeyboardEvent(type, { code, key, bubbles: true, cancelable: true }));
-}
-
-function setVirtualAction(action: VirtualAction, pressed: boolean): void {
-  // Keep a global virtual state that Phaser's InputService can read.
-  // This is more reliable than synthetic KeyboardEvents across browsers/focus.
-  setGlobalVirtualAction(action, pressed);
-  const type = pressed ? "keydown" : "keyup";
-  switch (action) {
-    case "up": dispatchKey("ArrowUp", "ArrowUp", type); break;
-    case "down": dispatchKey("ArrowDown", "ArrowDown", type); break;
-    case "left": dispatchKey("ArrowLeft", "ArrowLeft", type); break;
-    case "right": dispatchKey("ArrowRight", "ArrowRight", type); break;
-    case "confirm": dispatchKey("Enter", "Enter", type); break;
-  }
-}
-
 function wireVirtualControls(): void {
-  const joystick = document.getElementById("virtual-joystick") as HTMLElement | null;
-  const stick = document.getElementById("joystick-stick") as HTMLElement | null;
+  const joystick = document.getElementById("virtual-joystick");
+  const stick = document.getElementById("joystick-stick");
   const actionBtn = document.getElementById("virtual-action-btn") as HTMLButtonElement | null;
   if (!joystick || !stick || !actionBtn) return;
-
-  const activeDirs = new Set<VirtualAction>();
-  let pointerId: number | null = null;
-
-  const applyDirs = (next: Set<VirtualAction>) => {
-    (["up", "down", "left", "right"] as VirtualAction[]).forEach((dir) => {
-      const was = activeDirs.has(dir);
-      const now = next.has(dir);
-      if (was !== now) setVirtualAction(dir, now);
-    });
-    activeDirs.clear();
-    next.forEach((d) => activeDirs.add(d));
-  };
-
-  const resetStick = () => {
-    stick.style.transform = "translate(0px, 0px)";
-    applyDirs(new Set());
-  };
-
-  const updateFromPointer = (clientX: number, clientY: number) => {
-    const rect = joystick.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const dx = clientX - cx;
-    const dy = clientY - cy;
-    const max = rect.width * 0.28;
-    const dist = Math.hypot(dx, dy) || 1;
-    const clamped = Math.min(dist, max);
-    const nx = (dx / dist) * clamped;
-    const ny = (dy / dist) * clamped;
-    stick.style.transform = `translate(${nx}px, ${ny}px)`;
-
-    const threshold = max * 0.35;
-    const next = new Set<VirtualAction>();
-    if (nx < -threshold) next.add("left");
-    if (nx > threshold) next.add("right");
-    if (ny < -threshold) next.add("up");
-    if (ny > threshold) next.add("down");
-    applyDirs(next);
-  };
-
-  joystick.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    pointerId = e.pointerId;
-    joystick.setPointerCapture(e.pointerId);
-    updateFromPointer(e.clientX, e.clientY);
-  });
-  joystick.addEventListener("pointermove", (e) => {
-    if (pointerId !== e.pointerId) return;
-    e.preventDefault();
-    updateFromPointer(e.clientX, e.clientY);
-  });
-  const end = (e: PointerEvent) => {
-    if (pointerId !== e.pointerId) return;
-    pointerId = null;
-    resetStick();
-  };
-  joystick.addEventListener("pointerup", end);
-  joystick.addEventListener("pointercancel", end);
-  joystick.addEventListener("lostpointercapture", () => { pointerId = null; resetStick(); });
-
-  const pressAction = (e: PointerEvent) => { e.preventDefault(); actionBtn.setPointerCapture?.(e.pointerId); actionBtn.classList.add("pressed"); setVirtualAction("confirm", true); };
-  const releaseAction = (e: PointerEvent) => { e.preventDefault(); actionBtn.classList.remove("pressed"); setVirtualAction("confirm", false); };
-  actionBtn.addEventListener("pointerdown", pressAction);
-  actionBtn.addEventListener("pointerup", releaseAction);
-  actionBtn.addEventListener("pointercancel", releaseAction);
-  actionBtn.addEventListener("lostpointercapture", () => { actionBtn.classList.remove("pressed"); setVirtualAction("confirm", false); });
-
-  // Safety: clear stuck virtual input when pointer/focus is lost.
-  window.addEventListener("blur", () => { pointerId = null; resetStick(); actionBtn.classList.remove("pressed"); setVirtualAction("confirm", false); clearGlobalVirtualInput(); }, { passive: true });
+  virtualControlsCleanup = bindVirtualControls(joystick, stick, actionBtn);
 }
 
 /**
@@ -1215,6 +1137,9 @@ function wirePlay(route: { view: View; q: string; gameId: string | null }): void
 }
 
 function render(options?: { preservePlayGame?: boolean }): void {
+  syncDocumentLanguage();
+  // A render replaces the play DOM, so its pointer listeners must not survive.
+  cleanupVirtualControls();
   const root = document.getElementById("app");
   if (!root) return;
 
