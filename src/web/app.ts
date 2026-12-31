@@ -2,6 +2,7 @@
  * Home page / UI layer (DOM) — neon arcade landing + game detail/play/search views.
  */
 import type Phaser from "phaser";
+import type { ScoreRecord } from "../core/score";
 import { clearGlobalVirtualInput } from "../services/input";
 import { wireVirtualControls as bindVirtualControls } from "./virtualControls";
 import { gameRegistry } from "../games/index";
@@ -361,6 +362,38 @@ function getControlsForGame(gameId: string, l: "zh-CN" | "en"): { keys: string[]
   }));
 }
 
+function renderGameLeaderboard(
+  gameId: string,
+  scores: readonly ScoreRecord[],
+): string {
+  const rows = scores.map((record, index) => `
+    <tr class="leaderboard-row" data-rank="${index + 1}">
+      <th scope="row" class="leaderboard-rank">${index + 1}</th>
+      <td class="leaderboard-score">${esc(String(record.score))}</td>
+    </tr>`).join("");
+
+  return `
+    <section class="game-leaderboard" id="game-leaderboard" data-game-id="${esc(gameId)}" aria-labelledby="game-leaderboard-title">
+      <div class="game-leaderboard-header">
+        <h2 id="game-leaderboard-title">${esc(t("board.title"))}</h2>
+        <a class="leaderboard-all-link" href="#/leaderboard">
+          ${esc(t("board.viewAll"))} <span aria-hidden="true">→</span>
+        </a>
+      </div>
+      ${scores.length > 0 ? `
+        <table class="game-leaderboard-table" aria-label="${esc(t("board.title"))}">
+          <thead>
+            <tr>
+              <th scope="col">${esc(t("board.rank"))}</th>
+              <th scope="col">${esc(t("board.score"))}</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>` : `
+        <p class="game-leaderboard-empty">${esc(t("board.empty"))}</p>`}
+    </section>`;
+}
+
 function renderGameDetail(gameId: string, route: { view: View; q: string; gameId: string | null }): string {
   const entry = gameRegistry.get(gameId);
   const meta = getGameMeta(gameId);
@@ -375,7 +408,8 @@ function renderGameDetail(gameId: string, route: { view: View; q: string; gameId
   const name = tOr(`game.${gameId}`, entry.title);
   const desc = meta?.description[l] ?? "";
   const tagline = meta?.tagline[l] ?? "";
-  const best = scoreService.getScores(gameId)[0];
+  const scores = scoreService.getScores(gameId);
+  const best = scores[0];
   const bestLabel = best ? String(best.score) : t("menu.noRecord");
   const popularity = meta ? popularityLabel(meta.popularity) : "—";
   const color = meta?.color ?? "#8a5cff";
@@ -384,33 +418,14 @@ function renderGameDetail(gameId: string, route: { view: View; q: string; gameId
   return `
     ${renderTopbar(route)}
     <main class="page">
-      <div class="detail-view">
-        <div class="breadcrumbs">
+      <div class="game-intro-page">
+        <nav class="breadcrumbs" aria-label="${esc(l === "zh-CN" ? "游戏导航" : "Game navigation")}">
           <a href="#/" id="bc-home">${esc(l === "zh-CN" ? "首页" : "Home")}</a>
           <span class="sep">/</span>
           <span>${esc(name)}</span>
-        </div>
-        <button class="back-link" id="back-home">
-          <span class="arr">←</span>
-          <span>${esc(t("menu.backHome"))}</span>
-        </button>
-        <div class="detail-layout">
-          <div class="hero-preview">
-            <div class="preview-frame" style="--accent:${color}; max-width: 100%; aspect-ratio: 16/10;">
-              <div class="preview-grid" aria-hidden="true"></div>
-              <div class="preview-glow" style="background:${color};" aria-hidden="true"></div>
-              <div class="preview-scanline" aria-hidden="true"></div>
-              <div class="preview-corner tl"></div>
-              <div class="preview-corner tr"></div>
-              <div class="preview-corner bl"></div>
-              <div class="preview-corner br"></div>
-              <div class="preview-content">
-                <img class="preview-icon" src="${iconDataUri(meta?.icon ?? gameId, color, meta?.color2 ?? "#fff")}" alt="${esc(name)} icon" style="color:${color}" />
-                <p class="preview-title" style="color:${color}; text-shadow: 0 0 16px ${color}, 0 0 36px ${color};">${esc(name)}</p>
-                <p class="preview-sub">${esc(tagline)}</p>
-              </div>
-            </div>
-          </div>
+        </nav>
+        <div class="detail-view hero game-intro-panel">
+          <div class="detail-layout">
           <div class="detail-info">
             <div class="detail-badge" style="border-color:${color}55;color:${color};background:${color}14">${esc(t("menu.gameIntro"))}</div>
             <h1 class="detail-title">${esc(name)}</h1>
@@ -441,6 +456,26 @@ function renderGameDetail(gameId: string, route: { view: View; q: string; gameId
               </div>
             </div>
           </div>
+          <div class="detail-visual-column">
+            <div class="hero-preview">
+              <div class="preview-frame" style="--accent:${color}; max-width: 100%; aspect-ratio: 16/10;">
+                <div class="preview-grid" aria-hidden="true"></div>
+                <div class="preview-glow" style="background:${color};" aria-hidden="true"></div>
+                <div class="preview-scanline" aria-hidden="true"></div>
+                <div class="preview-corner tl"></div>
+                <div class="preview-corner tr"></div>
+                <div class="preview-corner bl"></div>
+                <div class="preview-corner br"></div>
+                <div class="preview-content">
+                  <img class="preview-icon" src="${iconDataUri(meta?.icon ?? gameId, color, meta?.color2 ?? "#fff")}" alt="${esc(name)} icon" style="color:${color}" />
+                  <p class="preview-title" style="color:${color}; text-shadow: 0 0 16px ${color}, 0 0 36px ${color};">${esc(name)}</p>
+                  <p class="preview-sub">${esc(tagline)}</p>
+                </div>
+              </div>
+            </div>
+            ${renderGameLeaderboard(gameId, scores)}
+          </div>
+          </div>
         </div>
       </div>
     </main>
@@ -469,24 +504,13 @@ function renderPlay(gameId: string, route: { view: View; q: string; gameId: stri
     ${renderTopbar(route)}
     <main class="page">
       <div class="detail-view">
-        <div class="breadcrumbs">
+        <nav class="breadcrumbs" aria-label="${esc(l === "zh-CN" ? "游戏导航" : "Game navigation")}">
           <a href="#/" id="bc-home">${esc(l === "zh-CN" ? "首页" : "Home")}</a>
           <span class="sep">/</span>
           <a href="#/game/${esc(gameId)}" id="bc-game">${esc(name)}</a>
           <span class="sep">/</span>
           <span>${esc(t("menu.playPage"))}</span>
-        </div>
-        <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
-          <button class="back-link" id="back-to-intro" data-game-id="${esc(gameId)}">
-            <span class="arr">←</span>
-            <span>${esc(t("menu.backToIntro"))}</span>
-          </button>
-          <button class="back-link" id="back-home">
-            <span class="arr">⌂</span>
-            <span>${esc(t("menu.backHome"))}</span>
-          </button>
-        </div>
-
+        </nav>
         <div class="play-layout">
           <aside class="play-side play-side-left">
             <div class="panel-card">
@@ -990,7 +1014,6 @@ function wireSearch(route: { view: View; q: string; gameId: string | null }): vo
 
 function wireDetail(route: { view: View; q: string; gameId: string | null }): void {
   wireCommon(route);
-  document.getElementById("back-home")?.addEventListener("click", () => navigateTo("/"));
   document.getElementById("bc-home")?.addEventListener("click", (e) => { e.preventDefault(); navigateTo("/"); });
   document.getElementById("start-play")?.addEventListener("click", () => {
     const id = (document.getElementById("start-play") as HTMLElement | null)?.dataset.gameId;
@@ -1078,13 +1101,7 @@ function startOrRestartGame(gameId: string): void {
 
 function wirePlay(route: { view: View; q: string; gameId: string | null }): void {
   wireCommon(route);
-  document.getElementById("back-home")?.addEventListener("click", () => navigateTo("/"));
   document.getElementById("bc-home")?.addEventListener("click", (e) => { e.preventDefault(); navigateTo("/"); });
-  const backIntro = document.getElementById("back-to-intro");
-  backIntro?.addEventListener("click", () => {
-    const id = backIntro.dataset.gameId;
-    if (id) navigateTo(`/game/${id}`);
-  });
   const bcGame = document.getElementById("bc-game");
   bcGame?.addEventListener("click", (e) => {
     e.preventDefault();

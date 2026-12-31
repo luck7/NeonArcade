@@ -21,8 +21,87 @@ test("hash routes, search and document language stay in sync", async ({ page }) 
   await expect(page.locator("#search-input")).toHaveAttribute("placeholder", "Search games...");
 });
 
+test("game introduction shows only the selected game's leaderboard", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/#/");
+  await page.evaluate(() => {
+    localStorage.setItem("pixelarcade.scores", JSON.stringify({
+      version: 1,
+      data: {
+        snake: [{ score: 120, at: 1 }, { score: 80, at: 2 }],
+        brick: [{ score: 999, at: 3 }],
+      },
+    }));
+  });
+
+  const featuredLayout = await page.evaluate(() => ({
+    gridColumns: getComputedStyle(document.querySelector(".hero")!).gridTemplateColumns,
+    previewWidth: document.querySelector(".hero .preview-frame")!.getBoundingClientRect().width,
+  }));
+
+  await page.goto("/#/game/snake");
+  const board = page.locator("#game-leaderboard");
+  await expect(board).toBeVisible();
+  await expect(board.locator("tbody tr")).toHaveCount(2);
+  await expect(board.locator("tbody tr").first().locator(".leaderboard-score")).toHaveText("120");
+  await expect(board).not.toContainText("999");
+  await expect(board.locator("h2")).toHaveText("排行榜");
+  await expect(board).not.toContainText("贪吃蛇");
+  await expect(board.locator(".preview-corner")).toHaveCount(0);
+  await expect(page.locator(".game-intro-panel")).toHaveClass(/hero/);
+  await expect(page.locator(".game-intro-page > .breadcrumbs")).toBeVisible();
+  await expect(page.locator(".game-intro-panel .breadcrumbs")).toHaveCount(0);
+  await expect(page.locator("#back-home")).toHaveCount(0);
+
+  const boxes = await page.evaluate(() => {
+    const rect = (selector: string) => {
+      const box = document.querySelector(selector)!.getBoundingClientRect();
+      return { x: box.x, y: box.y, right: box.right, width: box.width };
+    };
+    return {
+      info: rect(".detail-info"),
+      preview: rect(".detail-visual-column .preview-frame"),
+      leaderboard: rect("#game-leaderboard"),
+      gridColumns: getComputedStyle(document.querySelector(".detail-layout")!).gridTemplateColumns,
+    };
+  });
+  expect(boxes.gridColumns).toBe(featuredLayout.gridColumns);
+  expect(boxes.preview.width).toBeCloseTo(featuredLayout.previewWidth, 1);
+  expect(boxes.info.right).toBeLessThan(boxes.preview.x);
+  expect(boxes.preview.y).toBeLessThan(boxes.leaderboard.y);
+  expect(Math.abs(boxes.preview.x - boxes.leaderboard.x)).toBeLessThan(2);
+  expect(Math.abs(boxes.preview.width - boxes.leaderboard.width)).toBeLessThan(2);
+
+  await page.goto("/#/game/dodge");
+  await expect(page.locator(".game-leaderboard-empty")).toBeVisible();
+
+  await page.setViewportSize({ width: 800, height: 900 });
+  const responsiveLayout = await page.evaluate(() => {
+    const layout = document.querySelector(".detail-layout")!;
+    const preview = document.querySelector(".detail-visual-column .preview-frame")!.getBoundingClientRect();
+    const leaderboard = document.querySelector("#game-leaderboard")!.getBoundingClientRect();
+    return {
+      columns: getComputedStyle(layout).gridTemplateColumns,
+      previewX: preview.x,
+      leaderboardX: leaderboard.x,
+      previewWidth: preview.width,
+      leaderboardWidth: leaderboard.width,
+      pageWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+    };
+  });
+  expect(responsiveLayout.columns.trim().split(/\s+/)).toHaveLength(1);
+  expect(responsiveLayout.previewX).toBeCloseTo(responsiveLayout.leaderboardX, 1);
+  expect(responsiveLayout.previewWidth).toBeCloseTo(responsiveLayout.leaderboardWidth, 1);
+  expect(responsiveLayout.pageWidth).toBeLessThanOrEqual(responsiveLayout.viewportWidth);
+});
+
 test("start, pause, restart and Game Over use the live Phaser scene", async ({ page }) => {
   await openPlay(page);
+  await expect(page.locator(".breadcrumbs")).toContainText("首页");
+  await expect(page.locator(".breadcrumbs")).toContainText("贪吃蛇");
+  await expect(page.locator(".breadcrumbs")).toContainText("游戏控制");
+  await expect(page.locator("#back-home, #back-to-intro")).toHaveCount(0);
   await page.locator("#btn-start").click();
   await page.waitForTimeout(400);
 
